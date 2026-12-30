@@ -1,0 +1,11 @@
+.sf/
+.sfdx/
+.env*
+*.pem
+*.key
+*.log
+*.jwt
+__pycache__/
+.DS_Store
+.local/
+.claude/

@@ -1,0 +1,19 @@
+{
+  "name": "sf-plugin-wif",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workload identity federation for Salesforce CLI",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {
+    "@oclif/core": "5.1.8",
+    "@salesforce/core": "9.3.6",
+    "proper-lockfile": "4.1.2"
+  },
+  "oclif": {
+    "bin": "sf",
+    "commands": "./src/commands",
+    "hooks": { "prerun": "./src/prerun.js" }
+  }
+}

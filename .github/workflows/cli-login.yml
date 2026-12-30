@@ -1,0 +1,97 @@
+name: WIF CLI login check
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment that becomes part of the token subject
+        type: choice
+        options: [wif-test, wif-unregistered]
+        default: wif-test
+      expect:
+        description: Expected result of the exchange
+        type: choice
+        options: [allow, deny]
+        default: allow
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      SF_DISABLE_LOG_FILE: 'true'
+      SF_DISABLE_TELEMETRY: 'true'
+      SF_DISABLE_AUTOUPDATE: 'true'
+      SF_USE_GENERIC_UNIX_KEYCHAIN: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Salesforce CLI and link the local plugin
+        run: |
+          npm install --global @salesforce/cli@2.155.7
+          npm ci --prefix cli --ignore-scripts --no-audit --no-fund
+          sf plugins link "$GITHUB_WORKSPACE/cli" --no-install
+
+      # Public logs must contain neither CLI responses nor organization details.
+      - name: Check exchange and mapped user
+        id: login
+        shell: bash
+        env:
+          SF_HOST: ${{ secrets.SF_HOST }}
+          SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
+          SF_EXPECTED_USER_ID: ${{ secrets.SF_EXPECTED_USER_ID }}
+          SF_AUDIENCE: ${{ secrets.SF_AUDIENCE || 'urn:salesforce-wif:github-check' }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          set +x
+          set -euo pipefail
+          [[ -n "$SF_HOST" && -n "$SF_CLIENT_ID" ]]
+          [[ "$EXPECT" == deny || "$SF_EXPECTED_USER_ID" =~ ^005[A-Za-z0-9]{15}$ ]]
+          if login=$(sf org login wif --provider github --audience "$SF_AUDIENCE" \
+            --instance-url "$SF_HOST" --client-id "$SF_CLIENT_ID" --alias wif --json 2>/dev/null); then
+            echo 'logged_in=true' >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$EXPECT" == deny ]] && jq -e '
+              .status == 1 and .commandName == "LoginWif" and
+              (.message | startswith("Salesforce rejected token exchange (HTTP 400)"))
+            ' <<<"$login" >/dev/null 2>&1; then
+              echo "Exchange rejected as expected"
+              exit 0
+            fi
+            echo "WIF login failed" >&2
+            exit 1
+          fi
+          if [[ "$EXPECT" != allow ]]; then
+            echo "Unexpected login success" >&2
+            exit 1
+          fi
+
+          username=$(jq -er '.result.username | strings | select(length > 0)' <<<"$login" 2>/dev/null)
+          sf data query -o wif --api-version 68.0 --json 2>/dev/null \
+            --query "SELECT Id, Username FROM User WHERE Id = '$SF_EXPECTED_USER_ID'" |
+            LOGIN_USER="$username" jq -e '
+              .status == 0 and .result.totalSize == 1 and
+              .result.records[0].Id == env.SF_EXPECTED_USER_ID and
+              .result.records[0].Username == env.LOGIN_USER
+            ' >/dev/null 2>&1
+          echo "Login and user query passed"
+
+      - name: Revoke WIF session
+        if: ${{ always() && steps.login.outputs.logged_in == 'true' }}
+        run: |
+          set +x
+          if ! sf org logout wif -o wif --json >/dev/null 2>&1; then
+            echo "Revocation not confirmed. Check active Salesforce sessions." >&2
+            exit 1
+          fi
+          echo "Session revoked"

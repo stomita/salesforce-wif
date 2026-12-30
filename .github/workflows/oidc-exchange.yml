@@ -1,0 +1,35 @@
+name: OIDC exchange check
+
+# Manual only. Logs are public, so print outcomes and never tokens or org details.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment that becomes part of the token subject
+        type: choice
+        options: [wif-test, wif-unregistered]
+        default: wif-test
+      expect:
+        description: Expected result of the exchange
+        type: choice
+        options: [allow, deny]
+        default: allow
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/github-check.mjs
+        env:
+          SF_HOST: ${{ secrets.SF_HOST }}
+          SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
+          EXPECT: ${{ inputs.expect }}
