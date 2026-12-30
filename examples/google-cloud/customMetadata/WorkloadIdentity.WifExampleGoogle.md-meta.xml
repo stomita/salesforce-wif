@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Google Cloud example identity</label>
+    <protected>false</protected>
+    <values>
+        <field>Provider__c</field>
+        <value xsi:type="xsd:string">WifExampleGoogle</value>
+    </values>
+    <values>
+        <field>Subject__c</field>
+        <value xsi:type="xsd:string">000000000000000000000</value>
+    </values>
+    <values>
+        <field>TargetUsername__c</field>
+        <value xsi:type="xsd:string">REPLACE_WITH_TARGET_USERNAME@example.invalid</value>
+    </values>
+    <values>
+        <field>Enabled__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+</CustomMetadata>

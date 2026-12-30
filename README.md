@@ -25,7 +25,7 @@ Wait for the installation to succeed before deploying. Deploy only `force-app`. 
 
 1. Create one dedicated local External Client App (ECA). Enable token exchange in both settings and policies, turn off the secret requirement, and preauthorize **WIF Access**. Assign it to the target user.
 2. Create a token exchange handler using `WifHandler`. Make it the app's default, select a Run As user, and enable the handler.
-3. Allow the issuer's public key endpoint. Add an **OIDC Provider** and a **Workload Identity** for the exact subject. Check the mapping before enabling the records.
+3. Allow the issuer's public key endpoint. Add an **OIDC Provider** and a **Workload Identity** for the exact subject. You can start with the [optional GitHub Actions, Google Cloud, and AWS examples](examples/README.md). Replace all placeholders and check the mapping before enabling the records.
 
 ## Make your first connection
 

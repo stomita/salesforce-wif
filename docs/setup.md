@@ -69,6 +69,8 @@ Keep a single association for this ECA and `WifHandler` across the org. Add issu
 
 ## 7. Register issuers and workloads
 
+Follow the steps below in Setup or deploy a private copy of an [example for GitHub Actions, Google Cloud, or AWS](../examples/README.md). The examples include an inactive remote site and two disabled records. Replace the placeholders and verify the values before enabling them.
+
 1. In **Remote Site Settings → New Remote Site**, allow the JWKS origin from the issuer's official documentation. For `https://keys.example.invalid/oidc/jwks`, allow `https://keys.example.invalid`. Make the site active and leave **Disable Protocol Security** unchecked. Never copy a key location from an incoming token.
 2. In **Custom Metadata Types**, find **OIDC Provider** and choose **Manage Records → New**. Enter a label, check the generated record name, and fill in the provider fields below. Save with **Enabled** cleared.
 3. Return to **Custom Metadata Types**. For **Workload Identity**, choose **Manage Records → New**. Check the target account in **Users** before entering the mapping. Leave it disabled until you finish checking access.
