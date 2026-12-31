@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import lockfile from 'proper-lockfile'
 import { AuthInfo, AuthRemover, ConfigAggregator, Global, StateAggregator } from '@salesforce/core'
 import { check, sourceOptions, WifError } from './providers.js'
-import { domain, exchange, invalidSession, revoke, sameId } from './salesforce.js'
+import { domain, exchange, invalidSession, sameId } from './salesforce.js'
 
 const hash = text => createHash('sha256').update(text).digest('hex')
 const directory = () => join(Global.SF_DIR, 'wif')
@@ -95,22 +95,6 @@ export async function login(flags) {
     }
     return { username, alias, instanceUrl: host }
   }))
-}
-
-export async function logout(target) {
-  const username = await resolveTarget(target)
-  check(username && existsSync(filename(username)), 'No matching WIF login.')
-  return locked(username, async assertOwned => {
-    const session = await current(username)
-    check(session, 'Current login is not WIF. Nothing was removed.')
-    await revoke(session.profile.host, session.fields.accessToken)
-    check((await current(username))?.fields.accessToken === session.fields.accessToken,
-      'Login changed during logout. Local authorization retained.')
-    assertOwned()
-    await (await AuthRemover.create()).removeAuth(username)
-    await rm(filename(username), { force: true })
-    return { username }
-  })
 }
 
 export async function renew(target) {

@@ -1,50 +1,5 @@
 // Only the handler's private instance selects the administrator-owned configuration.
 public virtual without sharing class WifTrust {
-    public virtual Boolean acceptsApp(String label) {
-        // The callback supplies a display label. Anchor it to the handler's binding ID.
-        List<ExternalClientApplication> matches = applications(label);
-        if (matches.size() != 1 || !label.equals(matches[0].MasterLabel) ||
-            matches[0].DistributionState != 'Local') return false;
-        Id appId = matches[0].Id;
-        List<OauthTokenExchHandlerApp> links = bindings(appId);
-        if (links.size() != 1 || links[0].ExternalClientApplicationId != appId) return false;
-        OauthTokenExchangeHandler h = links[0].OauthTokenExchangeHandler;
-        if (!h.IsEnabled || h.NamespacePrefix != null ||
-            h.TokenHandlerApex.Name != 'WifHandler' || h.TokenHandlerApex.NamespacePrefix != null) return false;
-        List<ExtlClntAppOauthPlcyCnfg> policies = appPolicies(appId);
-        return policies.size() == 1 && policies[0].IsTokenExchangeFlowEnabled &&
-            policies[0].PermittedUsersPolicyType == 'AdminApprovedPreAuthorized';
-    }
-
-    protected virtual List<ExternalClientApplication> applications(String label) {
-        return [
-            SELECT Id, MasterLabel, DistributionState FROM ExternalClientApplication
-            WHERE MasterLabel = :label WITH SYSTEM_MODE LIMIT 2
-        ];
-    }
-
-    protected virtual List<OauthTokenExchHandlerApp> bindings(Id appId) {
-        return [
-            SELECT ExternalClientApplicationId, OauthTokenExchangeHandler.DeveloperName,
-                   OauthTokenExchangeHandler.NamespacePrefix, OauthTokenExchangeHandler.IsEnabled,
-                   OauthTokenExchangeHandler.TokenHandlerApex.Name,
-                   OauthTokenExchangeHandler.TokenHandlerApex.NamespacePrefix
-            FROM OauthTokenExchHandlerApp
-            WHERE ExternalClientApplicationId = :appId OR
-                (OauthTokenExchangeHandler.TokenHandlerApex.Name = 'WifHandler' AND
-                 OauthTokenExchangeHandler.TokenHandlerApex.NamespacePrefix = null)
-            WITH SYSTEM_MODE LIMIT 2
-        ];
-    }
-
-    protected virtual List<ExtlClntAppOauthPlcyCnfg> appPolicies(Id appId) {
-        return [
-            SELECT IsTokenExchangeFlowEnabled, PermittedUsersPolicyType
-            FROM ExtlClntAppOauthPlcyCnfg WHERE ExternalClientApplicationId = :appId
-            WITH SYSTEM_MODE LIMIT 2
-        ];
-    }
-
     // SOQL text equality can ignore case. Filter again before counting exact matches.
     public virtual List<OidcProvider__mdt> providers(String issuer, String audience) {
         return [

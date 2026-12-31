@@ -12,7 +12,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/wif-function.XXXXXXXX")
 mkdir -p "$stage/source/examples/functions" "$stage/source/node"
 cp node/package.json node/package-lock.json "$stage/source/"
 cp node/{exchange,token,wif}.mjs "node/$provider.mjs" "$stage/source/node/"
-cp examples/functions/check.mjs "examples/functions/$entry.mjs" "$stage/source/examples/functions/"
+cp "examples/functions/$entry.mjs" "$stage/source/examples/functions/"
 cd "$stage/source"
 printf 'export { %s } from "./examples/functions/%s.mjs";\n' "$symbol" "$entry" > index.js
 if [[ $1 == aws ]]; then

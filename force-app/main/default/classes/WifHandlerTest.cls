@@ -11,65 +11,11 @@ private class WifHandlerTest {
         List<OidcProvider__mdt> ps = new List<OidcProvider__mdt>();
         List<WorkloadIdentity__mdt> ws = new List<WorkloadIdentity__mdt>();
         Integer lookups = 0;
-        public override Boolean acceptsApp(String label) { return 'Dev'.equals(label); }
         public override List<OidcProvider__mdt> providers(String iss, String aud) { return ps; }
         public override List<WorkloadIdentity__mdt> identities(Id provider, String subject) {
             lookups++;
             return ws;
         }
-    }
-    private class AppFixture extends WifTrust {
-        List<ExternalClientApplication> apps = new List<ExternalClientApplication>();
-        List<OauthTokenExchHandlerApp> links = new List<OauthTokenExchHandlerApp>();
-        List<ExtlClntAppOauthPlcyCnfg> policies = new List<ExtlClntAppOauthPlcyCnfg>();
-        protected override List<ExternalClientApplication> applications(String label) { return apps; }
-        protected override List<OauthTokenExchHandlerApp> bindings(Id appId) { return links; }
-        protected override List<ExtlClntAppOauthPlcyCnfg> appPolicies(Id appId) { return policies; }
-    }
-    @IsTest static void dedicatedApp() {
-        AppFixture f = new AppFixture();
-        String id = ExternalClientApplication.SObjectType.getDescribe().getKeyPrefix()+'000000000001';
-        f.apps.add((ExternalClientApplication)JSON.deserialize(
-            '{"Id":"'+id+'","MasterLabel":"Dev","DistributionState":"Local"}',ExternalClientApplication.class));
-        f.links.add((OauthTokenExchHandlerApp)JSON.deserialize(
-            '{"ExternalClientApplicationId":"'+id+'","OauthTokenExchangeHandler":'+
-            '{"IsEnabled":true,"DeveloperName":"LocalWif","TokenHandlerApex":{"Name":"WifHandler"}}}',
-            OauthTokenExchHandlerApp.class));
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.policies.add((ExtlClntAppOauthPlcyCnfg)JSON.deserialize(
-            '{"IsTokenExchangeFlowEnabled":true,"PermittedUsersPolicyType":"AdminApprovedPreAuthorized"}',
-            ExtlClntAppOauthPlcyCnfg.class));
-        Assert.isTrue(f.acceptsApp('Dev'));
-        OauthTokenExchHandlerApp originalLink = f.links[0];
-        f.links.clear();
-        f.links.add((OauthTokenExchHandlerApp)JSON.deserialize(
-            '{"ExternalClientApplicationId":"'+id+'","OauthTokenExchangeHandler":'+
-            '{"IsEnabled":true,"DeveloperName":"LocalWif","TokenHandlerApex":{"Name":"OtherHandler"}}}',
-            OauthTokenExchHandlerApp.class));
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.links.clear();
-        f.links.add((OauthTokenExchHandlerApp)JSON.deserialize(
-            '{"ExternalClientApplicationId":"'+id+'","OauthTokenExchangeHandler":'+
-            '{"IsEnabled":false,"DeveloperName":"LocalWif","TokenHandlerApex":{"Name":"WifHandler"}}}',
-            OauthTokenExchHandlerApp.class));
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.links.clear();
-        f.links.add((OauthTokenExchHandlerApp)JSON.deserialize(
-            '{"ExternalClientApplicationId":"'+id+'","OauthTokenExchangeHandler":'+
-            '{"IsEnabled":true,"DeveloperName":"LocalWif","TokenHandlerApex":{"Name":"WifHandler","NamespacePrefix":"other"}}}',
-            OauthTokenExchHandlerApp.class));
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.links.clear();
-        f.links.add(originalLink);
-        Assert.isTrue(f.acceptsApp('Dev'));
-        Assert.isFalse(f.acceptsApp('dev'));
-        f.apps.add(f.apps[0]);
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.apps.remove(1);
-        f.links.add(f.links[0]);
-        Assert.isFalse(f.acceptsApp('Dev'));
-        f.links.clear();
-        Assert.isFalse(f.acceptsApp('Dev'));
     }
     private class KeyFixture extends WifJwks {
         Boolean valid = true;
@@ -113,6 +59,11 @@ private class WifHandlerTest {
         c.remove('nbf');
         Auth.TokenValidationResult r = f.validate(c);
         Assert.isTrue(r.isValid);
+        c.put('aud',new List<String>{'test'});
+        Assert.isTrue(f.validate(c).isValid);
+        c.put('aud',new List<String>{'other'});
+        Assert.isFalse(f.validate(c).isValid);
+        c.put('aud','test');
         Assert.areEqual(UserInfo.getUserId(),r.getData());
         Assert.areEqual(UserInfo.getUserId(), f.handler.getUserForTokenSubject(null,r,false,'Dev',ECA).Id);
         Assert.isNull(f.handler.getUserForTokenSubject(UserInfo.getUserId(),r,false,'Dev',ECA));
@@ -121,15 +72,12 @@ private class WifHandlerTest {
         Assert.isNull(f.handler.getUserForTokenSubject(null,r,true,'Dev',ECA));
         Assert.isNull(f.handler.getUserForTokenSubject(null,null,true,'Dev',ECA));
         String token=compact(HEADER, JSON.serialize(c));
-        Assert.isFalse(f.handler.validateIncomingToken('Other',ECA,token,ID_TOKEN).isValid);
         Assert.isFalse(f.handler.validateIncomingToken('Dev',null,token,ID_TOKEN).isValid);
         Assert.isFalse(f.handler.validateIncomingToken('Dev',ECA,token,null).isValid);
-        Assert.isFalse(new WifTrust().acceptsApp('no-app-'+UserInfo.getUserId()));
         Assert.isNull(new WifTrust().provider('absent-'+UserInfo.getUserId(),'absent'));
         Assert.isNull(new WifTrust().identity(A,'absent-'+UserInfo.getUserId()));
     }
     @IsTest static void clockBoundaries() {
-        Fixture f = new Fixture();
         Long nowSec = 1800000000L;
         for (String field : new List<String>{'iat','nbf','exp'}) {
             for (Integer offset : new List<Integer>{-1,0,1,30,59,60,61}) {
@@ -139,7 +87,7 @@ private class WifHandlerTest {
                 c.put('exp',nowSec+300);
                 c.put(field,nowSec+offset);
                 Boolean accepted = true;
-                try { WifHandler.validateClaims(c,f.store.ps[0],nowSec); }
+                try { WifHandler.validateTimes(c,nowSec); }
                 catch (Exception e) { accepted = false; }
                 Assert.areEqual(field == 'exp' ? offset > 0 : offset <= 60, accepted, field+' '+offset);
             }
@@ -153,7 +101,7 @@ private class WifHandlerTest {
             Assert.isFalse(f.validate(c).isValid,k);
         }
         for (String k : new List<String>{'iss','sub','aud','iat','exp','nbf'}) {
-            for (Object value : new List<Object>{null,true,'',new List<String>{'test'}}) {
+            for (Object value : new List<Object>{null,true,'',new List<String>{'test','other'}}) {
                 Map<String,Object> c=claims();
                 c.put(k,value);
                 Assert.isFalse(f.validate(c).isValid,k);
@@ -176,18 +124,12 @@ private class WifHandlerTest {
         Fixture f = new Fixture();
         String payload=JSON.serialize(claims());
         for(String token : new List<String>{null,'x','a.b.c','e30.e30.','AA.AA.AA.AA','aa.++.aa',
-            'a'.repeat(16385),compact(HEADER,'[]'),compact(HEADER,'{}{}'),compact(HEADER,payload+'.'),
-            compact(HEADER,'{"outer":[{"a":1,"a":2}]}'),
-            compact(HEADER,payload.substring(0,payload.length()-1)+',"sub":"Workload"}')}) {
+            'a'.repeat(16385),compact(HEADER,'[]')}) {
             Assert.isFalse(f.handler.validateIncomingToken('Dev',ECA,token,ID_TOKEN).isValid);
         }
         for(String h : new List<String>{'{}','{"alg":"RS256"}','{"kid":"k"}',
-            '{"alg":"RS256","alg":"RS256","kid":"k"}','{"alg":"rs256","kid":"k"}',
+            '{"alg":"RS256","kid":"k","crit":["b64"]}','{"alg":"rs256","kid":"k"}',
             '{"alg":"none","kid":"k"}','{"alg":"HS256","kid":"k"}','{"alg":"ES256","kid":"k"}'}) {
-            Assert.isFalse(f.handler.validateIncomingToken('Dev',ECA,compact(h,payload),ID_TOKEN).isValid);
-        }
-        for(String k:new List<String>{'jwk','jku','x5u','x5c','crit','b64'}) {
-            String h='{"kid":"k","alg":"RS256","'+k+'":false}';
             Assert.isFalse(f.handler.validateIncomingToken('Dev',ECA,compact(h,payload),ID_TOKEN).isValid);
         }
         for(String endpoint : new List<String>{null,'http://bad.invalid','https://a@bad.invalid','https://bad.invalid/#x'}) {

@@ -17,7 +17,8 @@ for provider in aws gcp; do
         result=0
         FAIL_QUERY="$fail" ./run.sh || result=$?
         echo "$WIF_PROVIDER $result $(cat "$HOME/events" | xargs)"
-        test "$(cat "$HOME/events" | xargs)" = "$WIF_PROVIDER exchange probe query revoke"
+        test "$(cat "$HOME/events" | xargs)" = "$WIF_PROVIDER exchange probe query"
         test "$result" = "${fail:-0}"
+        sf org logout -o wif --no-prompt >/dev/null
       done'
 done

@@ -1,4 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   devHandler,
@@ -14,7 +18,7 @@ import {
 } from "./org.mjs";
 import { writeTrust, removeTrust } from "./trust.mjs";
 import { exchange } from "./exchange.mjs";
-const refreshProbe = process.argv.includes("--refresh-probe");
+import { exchangeToken } from "../node/wif.mjs";
 const conditionProbe = process.argv.includes("--conditions");
 const globalSettings = await metadata(
   "ExtlClntAppGlobalOauthSettings",
@@ -128,16 +132,63 @@ async function check(label, token, user, handler) {
     session.status,
     session.error ?? "",
     match ? "PASS" : "FAIL",
-    session.ok ? { scope: session.scope, refresh: session.refresh } : "",
   );
-  if (
-    !match ||
-    (session.ok &&
-      (session.refresh !== refreshProbe ||
-        (!refreshProbe && session.scope !== "api")))
-  )
+  if (!match)
     throw Error("Unexpected exchange: " + label);
   return session;
+}
+// Use the module as a program would.
+async function checkModule() {
+  const { accessToken, instanceUrl, userId } = await exchangeToken({
+    instanceUrl: host, clientId: client, idToken: a.mint(),
+  });
+  const soql = encodeURIComponent("SELECT Id FROM User WHERE Id = '" + userId + "'");
+  const response = await fetch(`${instanceUrl}/services/data/v68.0/query?q=${soql}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const { totalSize } = await response.json();
+  const passed = response.ok && totalSize === 1 && userId.slice(0, 15) === users.a.slice(0, 15);
+  console.log("module query", response.status, passed ? "PASS" : "FAIL");
+  if (!passed) throw Error("Module check failed");
+}
+// Run the real CLI with the plugin in a temporary home directory.
+function checkCli() {
+  const home = mkdtempSync(join(tmpdir(), "wif-e2e-"));
+  const sf = (label, args, success = true, input = "") => {
+    const { status, stdout } = spawnSync("sf", args, {
+      cwd: home, encoding: "utf8", timeout: 120000, input,
+      env: { HOME: home, PATH: process.env.PATH, SF_USE_GENERIC_UNIX_KEYCHAIN: "true",
+        SF_DISABLE_LOG_FILE: "true", SF_DISABLE_TELEMETRY: "true", SF_DISABLE_AUTOUPDATE: "true" },
+    });
+    const passed = (status === 0) === success;
+    console.log("cli", label, passed ? "PASS" : "FAIL");
+    if (!passed) throw Error("CLI check failed: " + label);
+    return stdout;
+  };
+  try {
+    const issuer = join(home, "issuer");
+    const token = (jwt) => writeFileSync(issuer, `#!/bin/sh\nprintf %s '${jwt}'\n`, { mode: 0o700 });
+    const login = ["org", "login", "wif", "--provider", "command", "--token-command", issuer,
+      "--instance-url", host, "--client-id", client, "--audience", a.aud, "--alias", "wif", "--json"];
+    const data = ["data", "query", "-o", "wif", "--json", "--query",
+      `SELECT Id FROM User WHERE Username = '${usernames.a}'`];
+    // With --package FILE, test the built npm package instead of the source.
+    const i = process.argv.indexOf("--package");
+    if (i > 0) sf("install", ["plugins", "install", "file:" + resolve(process.argv[i + 1])], true, "y\n");
+    else sf("link", ["plugins", "link", new URL("../cli", import.meta.url).pathname, "--no-install"]);
+    token(a.mint({ sub: "unknown" }));
+    sf("login rejected", login, false);
+    token(a.mint());
+    if (JSON.parse(sf("login", login)).result.username !== usernames.a) throw Error("Unexpected CLI user");
+    if (JSON.parse(sf("query", data)).result.totalSize !== 1) throw Error("Unexpected CLI result");
+    sf("logout", ["org", "logout", "-o", "wif", "--no-prompt"]);
+    sf("query after logout", data, false);
+    token(a.mint());
+    sf("login again", login);
+    sf("query again", data);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 try {
   await saveMeta("RemoteSiteSetting", {
@@ -182,24 +233,6 @@ try {
       if (user && !(await s.api("sobjects")).ok) throw Error("REST failed");
       if (!user && s.error !== "invalid_request") throw Error("Unexpected denial");
     }
-  } else if (refreshProbe) {
-    const type = "ExtlClntAppOauthSettings";
-    const oauth = await metadata(type, "WifDevOauth");
-    if (oauth.commaSeparatedOauthScopes !== "Api")
-      throw Error("Expected Api only");
-    try {
-      await saveMeta(type, {
-        ...oauth,
-        commaSeparatedOauthScopes: "Api, RefreshToken",
-      });
-      console.log(
-        "readback scopes",
-        (await metadata(type, "WifDevOauth")).commaSeparatedOauthScopes,
-      );
-      await check("refresh probe", a.mint(), "a");
-    } finally {
-      await saveMeta(type, oauth);
-    }
   } else {
     const jwt = a.mint({ exp: now() + 12 });
     const session = await check("valid", jwt, "a");
@@ -223,18 +256,24 @@ try {
     }
     await check("fixed", a.mint({ sub: "job2" }), "a", devHandler);
     await check("second", b.mint(), "b");
+    await checkModule();
+    checkCli();
     await check(
       "user claim ignored",
       a.mint({ user_id: users.b, username: "admin" }),
       "a",
     );
+    await check("audience in array", a.mint({ aud: [a.aud] }), "a");
     await check("iat within skew", a.mint({ iat: now() + 30 }), "a");
     await check("nbf within skew", a.mint({ nbf: now() + 30 }), "a");
     for (const [label, token] of Object.entries({
       signature: b.mint({ iss: a.iss }, { kid: "first" }),
+      // The keys must come from the OIDC Provider, never from the token.
+      embeddedKey: b.mint({ iss: a.iss }, { kid: "first", jwk: JSON.parse(b.jwks).keys[0] }),
+      embeddedKeyUrl: b.mint({ iss: a.iss }, { kid: "first", jku: b.url }),
       noIat: a.mint({ iat: undefined }),
       futureIat: a.mint({ iat: now() + 180, exp: now() + 300 }),
-      arrayAudience: a.mint({ aud: [a.aud] }),
+      twoAudiences: a.mint({ aud: [a.aud, "other"] }),
       expired: a.mint({ exp: now() - 60 }),
       future: a.mint({ nbf: now() + 180, exp: now() + 300 }),
       issuer: a.mint({ iss: "unknown" }),

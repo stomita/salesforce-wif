@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "description": "Workload identity federation for Salesforce CLI",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stomita/salesforce-wif.git",
+    "directory": "cli"
+  },
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/*.test.js" },

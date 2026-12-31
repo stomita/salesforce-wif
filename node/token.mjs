@@ -22,9 +22,10 @@ export function inspect(token, audience, now = Math.floor(Date.now() / 1000)) {
   const { alg, kid, ...header } = decode(parts[0])
   const claims = decode(parts[1])
   check(alg === 'RS256', 'ID token must use RS256.')
-  check(!['crit','jku','jwk','x5u','x5c','b64'].some(k => Object.hasOwn(header, k)),
-    'Unsupported JWT header parameter.')
-  const { iss, sub, aud, iat, exp, nbf } = claims
+  check(!Object.hasOwn(header, 'crit'), 'Unsupported JWT header parameter.')
+  const { iss, sub, iat, exp, nbf } = claims
+  // Issuers can write one audience as a string or as an array.
+  const aud = Array.isArray(claims.aud) && claims.aud.length === 1 ? claims.aud[0] : claims.aud
   for (const [key, value] of Object.entries({ kid, iss, sub, aud })) {
     check(typeof value === 'string' && value.trim() && value.length <= 255,
       'Expected ' + key + ' to be a nonempty string of up to 255 characters.')

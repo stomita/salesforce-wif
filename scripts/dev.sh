@@ -22,7 +22,6 @@ case "$action" in
     sf package install --target-org "$alias_name" --package "${3:?Specify a package version ID}" --wait 15 --publish-wait 10 --security-type AdminsOnly --no-prompt ;;
   configure)
     sf project deploy start -o "$alias_name" -d dev --wait 10
-    sf org assign permset -o "$alias_name" -n WifAdmin
     node scripts/prepare.mjs "$alias_name" ;;
   test)
     sf apex run test -o "$alias_name" -n WifHandlerTest --synchronous --code-coverage --result-format human

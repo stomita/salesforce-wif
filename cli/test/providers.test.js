@@ -19,12 +19,13 @@ const compact = (changes, header) => {
 
 test('preflight explains rejected structure, header, audience and time claims', () => {
   for (const [body, header, reason] of [
-    [{}, { alg: 'ES384' }, /RS256/], [{}, { kid: '' }, /kid/], [{}, { jwk: {} }, /header/],
-    [{ iss: null }, {}, /iss/], [{ sub: ' ' }, {}, /sub/], [{ aud: [audience] }, {}, /aud/],
+    [{}, { alg: 'ES384' }, /RS256/], [{}, { kid: '' }, /kid/], [{}, { crit: ['b64'] }, /header/],
+    [{ iss: null }, {}, /iss/], [{ sub: ' ' }, {}, /sub/], [{ aud: [audience, 'other'] }, {}, /aud/],
     [{ aud: 'another' }, {}, /aud/], [{ iat: undefined }, {}, /iat/], [{ exp: '123' }, {}, /exp/],
     [{ iat: now + 61 }, {}, /iat/], [{ nbf: now + 61 }, {}, /nbf/], [{ exp: now }, {}, /exp/],
   ]) assert.throws(() => inspect(compact(body, header), audience, now), reason)
   assert.equal(inspect(compact({ nbf: now + 60 }), audience, now).sub, claims.sub)
+  assert.equal(inspect(compact({ aud: [audience] }), audience, now).aud, audience)
   for (const input of ['opaque', 'a.b.c', 'aaaa.e30.aa', compact() + '.']) {
     assert.throws(() => inspect(input, audience), /JWT/)
   }
@@ -116,7 +117,7 @@ test('hook resolves explicit flag forms, skips other command types and help', ()
   for (const argv of [['--help'], ['--flags-dir', 'test'], ['-o']]) {
     assert.equal(targetOf({ Command: command, argv }), false)
   }
-  for (const Command of [{ id: 'version' }, { ...command, id: 'org:logout:wif' }]) {
+  for (const Command of [{ id: 'version' }, { ...command, id: 'org:logout' }]) {
     assert.equal(targetOf({ Command, argv: [] }), false)
   }
 })

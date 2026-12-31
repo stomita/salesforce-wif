@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const login = ['org', 'login', 'wif', '--instance-url', 'https://test.my.salesforce.com',
   '--client-id', 'test-client', '--provider', 'github', '--audience', 'dev', '--alias', 'demo', '--set-default']
-const logout = ['org', 'logout', 'wif', '-o', 'demo']
+const logout = ['org', 'logout', '-o', 'demo', '--no-prompt']
 const query = ['data', 'query', '--query', 'SELECT Id FROM User', '--api-version', '68.0', '--json']
 const token = ['wif', 'token', '--provider', 'github', '--audience', 'dev']
 
@@ -63,10 +63,10 @@ test('token preview and explicit raw output, errors do not echo tokens', t => {
   assert.equal(run([...token, '--show-token']).output.split('.').length, 3)
   assert.deepEqual(run(login, { BAD_JWT: '1' }, false).events, ['oidc'])
   assert.deepEqual(run(login, { DENY: '1' }, false).events, ['oidc', 'exchange'])
-  assert.deepEqual(run(login, { REFRESH: '1' }, false).events, ['oidc', 'exchange', 'revoke'])
+  assert.match(run([...login, '--json'], { DENY: 'invalid_app_access' }, false).output, /HTTP 400\): invalid_app_access/)
 })
 
-test('real sf parser, alias, default org, same-command renewal and revoke before removal', t => {
+test('real sf parser, alias, default org, same-command renewal and standard logout', t => {
   const { run, home } = isolated(t)
   assert.deepEqual(run([...login, '--json'], { TTL: '3600' }).events, ['oidc', 'exchange'])
   const dir = join(home, '.sf/wif')
@@ -92,14 +92,10 @@ test('real sf parser, alias, default org, same-command renewal and revoke before
     ['probe', 'oidc', 'exchange', 'revoke'])
   assert.deepEqual(run([...query, '--target-org', 'demo'], { SESSION: '4', EXPECT: '4', EXPIRED: '1' }).events,
     ['probe', 'oidc', 'exchange', 'query-ok'])
-  assert.deepEqual(run(logout, { SESSION: '4', FAIL_REVOKE: '1' }, false).events, ['revoke'])
-  assert.ok(existsSync(file))
-  assert.deepEqual(run(logout, { SESSION: '4' }).events, ['revoke'])
-  assert.ok(!existsSync(file))
-  assert.deepEqual(run(logout, {}, false).events, [])
+  assert.deepEqual(run(logout).events, [])
   assert.deepEqual(run([...query, '-o', 'demo'], {}, false).events, [])
   assert.deepEqual(run(login, { SESSION: '5' }).events, ['oidc', 'exchange'])
-  assert.deepEqual(run(['org', 'logout', 'wif'], { SESSION: '5' }).events, ['revoke'])
+  assert.deepEqual(run([...query, '-o', 'demo'], { SESSION: '5', EXPECT: '5' }).events, ['probe', 'query-ok'])
 })
 
 test('non-WIF auth is never refreshed, overwritten or revoked', t => {
@@ -111,7 +107,6 @@ test('non-WIF auth is never refreshed, overwritten or revoked', t => {
   const profile = JSON.parse(readFileSync(file, 'utf8'))
   writeFileSync(file, JSON.stringify({ ...profile, fingerprint: 'different', renewAt: 0 }))
   assert.deepEqual(run(query, { EXPIRED: '1' }).events, ['query-ok'])
-  assert.deepEqual(run(logout, {}, false).events, [])
   assert.deepEqual(run(login, {}, false).events, [])
   const other = login.map(arg => arg === 'demo' ? 'other' : arg)
   assert.deepEqual(run(other, { SESSION: '2' }, false).events, ['oidc', 'exchange', 'revoke'])
@@ -175,8 +170,6 @@ test('JSON success, operational errors and usage errors match sf exit codes', t 
   assert.equal(json(token.slice(0, -2), 2).commandName, 'WifToken')
   assert.equal(json(login, 1, { DENY: '1' }).commandName, 'LoginWif')
   assert.equal(json(login, 0).alias, 'demo')
-  assert.equal(json(logout, 1, { FAIL_REVOKE: '1' }).commandName, 'LogoutWif')
-  assert.equal(json(logout, 0).username, 'work@example.invalid')
 })
 
 for (const provider of ['aws', 'gcp']) {
@@ -194,6 +187,5 @@ for (const provider of ['aws', 'gcp']) {
     assert.deepEqual(run(args, config).events, [provider, 'exchange'])
     assert.deepEqual(run(query, { ...config, EXPIRED: '1', SESSION: '2', EXPECT: '2' }).events,
       ['probe', provider, 'exchange', 'query-ok'])
-    assert.deepEqual(run(logout, { SESSION: '2' }).events, ['revoke'])
   })
 }

@@ -1,67 +1,75 @@
-# sf-plugin-wif
+# sf-plugin-wif reference
 
-Use the [CLI guide](../docs/cli.md) for installation, login, GitHub Actions, and cleanup. This reference covers provider behavior, output formats, renewal, and development.
+This page has the details of each ID token provider, the output of the commands, and how sessions are renewed. To install the plugin and log in for the first time, start with the [CLI guide](../docs/cli.md).
 
 ## ID token providers
 
-Both `sf org login wif` and `sf wif token` require `--provider` and `--audience`. The issuer and its credentials must remain available for renewal.
+`--provider` tells the plugin where to get the ID token. The plugin asks again when it renews the session, so the source must stay available until the workload finishes.
 
 ### GitHub Actions (`github`)
 
-Grant the job `id-token: write`. The plugin uses the runner's `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` to [request an ID token](https://docs.github.com/en/actions/reference/security/oidc#methods-for-requesting-the-oidc-token). It accepts only HTTPS endpoints under `*.actions.githubusercontent.com`. Register the exact [job subject](../docs/setup.md#github-actions) in Salesforce.
-
-### Google Cloud (`gcp`)
-
-Use a dedicated service account per function or job. On Compute Engine, Cloud Run or a suitably configured GKE workload, use the attached account with no credential file. The shared [Google provider](../node/google.mjs) uses the metadata client in `google-auth-library`. It limits the wait for a [metadata ID token](https://docs.cloud.google.com/docs/authentication/get-id-token) to four seconds.
-
-On a workstation, enable `iamcredentials.googleapis.com`. Grant the signed-in user [Service Account OpenID Connect Identity Token Creator](https://docs.cloud.google.com/iam/docs/service-account-permissions) (`roles/iam.serviceAccountOpenIdTokenCreator`) on the dedicated target service account. A new grant can take a few minutes to apply, with HTTP 403 until then. Run `gcloud auth application-default login` once as that user. Use `--provider gcp --impersonate-service-account SERVICE_ACCOUNT_EMAIL`. The plugin authenticates as the **user** and calls [generateIdToken](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken) for the **target**. This needs `iam.serviceAccounts.getOpenIdToken` on the target. It never requests an access token for that account. Existing gcloud CLI login alone does not configure ADC.
-
-The provider follows [ADC lookup order](https://docs.cloud.google.com/docs/authentication/application-default-credentials) with a restricted set of credential types. A file from `GOOGLE_APPLICATION_CREDENTIALS` or the local ADC location takes precedence over metadata. Service account keys, impersonated ADC files and external credential files are rejected. Only `authorized_user` ADC with the impersonation flag is allowed. Protect the [local ADC file](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment), which contains a user refresh token. The plugin never invokes gcloud.
-
-Use `https://accounts.google.com` as Issuer and `https://www.googleapis.com/oauth2/v3/certs` as JWKS URL. Register the service account's numeric `sub` as a string.
+Give the job the `id-token: write` permission. This works on GitHub.com. On GitHub Enterprise Server, use [`command`](#any-other-issuer-command).
 
 ### AWS (`aws`)
 
-Enable [outbound identity federation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_outbound_getting_started.html) and give a dedicated workload role permission to call `sts:GetWebIdentityToken` for the configured audience. The subject is the role ARN. Everyone using the role shares it, including users of the same IAM Identity Center permission set. It identifies neither a person nor a device or function. Never map a shared or administrator role. Give each Lambda function its own execution role.
+The plugin uses the [AWS SDK's default credentials](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html), so a role attached to the service is found automatically. On a workstation, choose a profile with `AWS_PROFILE`.
 
-Set `AWS_REGION`, `AWS_DEFAULT_REGION` or a shared profile region. The [AWS provider](../node/aws.mjs) uses regional STS, RS256, one audience and the [SDK credential chain](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html). Use the workload role or a dedicated local profile with an active SSO session (`AWS_PROFILE`). Temporary environment credentials also work. Check for inherited credentials that could select another role. The plugin never invokes the AWS CLI. See [cloud setup](../docs/cloud.md#aws) for policy and runtime details.
+- Set the region with `AWS_REGION`, `AWS_DEFAULT_REGION`, or the profile.
+- The role needs [permission to get ID tokens](../docs/cloud.md#aws).
 
-### Local executable (`command`)
+### Google Cloud (`gcp`)
 
-Specify `--token-command /absolute/path/to/issuer`. The plugin invokes this executable without arguments or shell expansion, passing the audience in `WIF_AUDIENCE`. Write exactly one ID token to standard output. If you need arguments or pipes, put them in a trusted wrapper.
+On Cloud Run, Compute Engine, and GKE, the plugin gets the token for the service account that the workload [runs as](../docs/cloud.md#google-cloud). Nothing needs to be configured in the workload.
 
-Renewal runs the executable with the caller's privileges. It can read inherited environment variables. The plugin removes `SF_ACCESS_TOKEN`, `SFDX_ACCESS_TOKEN`, and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` from subprocess environments. Protect the executable, its parent directories and any tools it invokes. Avoid executable paths in untrusted checkouts.
+On a workstation, the plugin can act as a service account through your own Google login.
+
+1. Enable the API `iamcredentials.googleapis.com` in the project.
+2. On that service account, grant yourself the [Service Account OpenID Connect Identity Token Creator](https://docs.cloud.google.com/iam/docs/service-account-permissions) role.
+3. Run `gcloud auth application-default login` once.
+4. Log in with `--provider gcp --impersonate-service-account SERVICE_ACCOUNT_EMAIL`.
+
+Service account key files are not supported.
+
+### Any other issuer (`command`)
+
+Write a small program that prints one ID token to standard output, and pass its absolute path in `--token-command`. The plugin sets the environment variable `WIF_AUDIENCE` to the audience you specified. It runs the program without arguments, so put any arguments inside the program.
+
+The program runs with your privileges at login and at each renewal. Make sure that nobody else can change it.
 
 ## Inspect a token
 
+If a login is rejected, compare what the workload really sends with what is registered in Salesforce.
+
 ```bash
-sf wif token --provider github --audience "$SF_AUDIENCE" --json
+sf wif token --provider github --audience urn:example:salesforce:finance --json
 ```
 
-By default the command returns only unverified `alg`, `kid`, `iss`, `sub`, `aud`, `iat`, `exp`, and optional `nbf`. The subject can identify a private workload. Use `--show-token` only with a pipe to a trusted consumer that never logs input. Disable shell tracing and debug logging. With `--show-token --json`, the raw token is the value of `result`.
+This shows the issuer (`iss`), subject (`sub`), audience (`aud`), timestamps, algorithm, and key ID, and does not contact Salesforce. The plugin does not verify the signature. The [Salesforce handler](../DESIGN.md) does.
 
-The client checks JWT structure, RS256, key ID, required claims, timestamps, and an exact single string audience. It rejects expired tokens immediately and allows `iat` and `nbf` up to 60 seconds in the future. The [Salesforce handler](../DESIGN.md) verifies the signature, issuer, extra condition, and target user.
+`--show-token` returns the token itself instead. Anyone who has it can log in as the workload until it expires, so never let it reach a log.
 
-## Command results
+## Output and exit codes
 
-With `--json` all three commands return `status: 0`, `result`, and `warnings` on success. Login returns `username`, `alias` if supplied, and `instanceUrl`. Logout returns `username`. On failure check the top-level `message`, `name`, `status`, and `exitCode`. Runtime failures return exit code 1. Argument parsing errors such as missing flags return 2.
+With `--json`, all commands return `status`, `result`, and `warnings` on success.
 
-Login omits `client_secret` and `token_handler`. It requires exactly the `api` scope and no refresh token. If response validation, user lookup, or local storage fails after exchange, the plugin attempts to revoke the new session.
+| Command | `result` |
+|---|---|
+| `sf org login wif` | `username`, `instanceUrl`, and `alias` if you set one |
+| `sf wif token` | The claims above, or the token with `--show-token` |
+
+On failure, `message` explains the error. The exit code is 1, or 2 if a required flag is missing or a flag is unknown.
 
 ## Session renewal
 
-The oclif `prerun` hook runs before commands with a `target-org` flag. It resolves `-o`, `--target-org`, or the CLI default. It skips login, logout, help, `--flags-dir`, and ordinary CLI authorizations. There is no mid-command renewal or automatic replay.
+Before each `sf` command that uses a WIF login, the plugin checks whether the session is still valid. If it is not, the plugin gets a new ID token and logs in again.
 
-- **Known lifetime.** If Salesforce returns `expires_in`, the plugin measures the lifetime from the start of the request. It renews early by the smaller of 60 seconds and 20% of that lifetime. This check cannot detect early administrative revocation.
-- **Unknown lifetime.** Each eligible command makes one additional authenticated `GET /services/data/v68.0/sobjects/`. Only HTTP 401 with `INVALID_SESSION_ID` triggers renewal. Other failures, including network and permission errors, stop the command. The plugin never infers session expiry from the external token's `exp` or the Salesforce issue time.
-- **Identity continuity.** Renewal checks the org ID, user ID, and username. On mismatch the plugin attempts to revoke the new session and retains the existing authorization. A session replaced before expiry may remain valid until it expires.
-- **Concurrency.** Commands can check a session in parallel. Before renewal the plugin takes a per-user lock and reuses any replacement saved by another command. Login and logout share the lock. Wait time is limited to about 45 seconds. The owner updates the lock every 5 seconds. A subsequent attempt can reclaim it after 30 seconds without an update.
+The new session must belong to the same org and user as before. If it does not, the command fails.
 
-Salesforce CLI stores the authorization in `AuthInfo`. The per-user file in `~/.sf/wif/` (mode `0600`) contains the destination, consumer key, acquisition settings, renewal time, and a session fingerprint to detect a replacement login. It contains no ID token or issuer credentials.
+The Salesforce CLI stores the session in the same way as any other login. The plugin keeps what it needs for renewal, such as the consumer key and the provider, in `~/.sf/wif/`. It never stores ID tokens.
 
 ## Development
 
-Use Node.js 24 and the npm distribution of Salesforce CLI. From the repository root, run the following commands. No build step is required.
+Use Node.js 24 and the npm distribution of the Salesforce CLI. Run these commands from the repository root. There is no build step.
 
 ```bash
 npm ci --prefix node --ignore-scripts
@@ -70,4 +78,4 @@ npm ci --prefix cli --ignore-scripts
 npm --prefix cli test
 ```
 
-The tests link the plugin into a temporary home directory and run the real CLI. They simulate issuance, exchange, REST, revocation, and SOQL and mock both provider SDKs. See [what has been verified live](../docs/cloud.md#verification-boundary). Coverage includes regular login protection, expiry, concurrent commands, use of the renewed session by the original command, output filtering, and revocation failures. The development environment uses macOS and CLI 2.155.7. Other CLI versions and Windows remain unverified.
+The tests run the real CLI in a temporary home directory against simulated AWS, Google Cloud, and Salesforce responses. They have been run on macOS with CLI 2.155.7. Windows and other CLI versions have not been tested.

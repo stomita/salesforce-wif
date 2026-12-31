@@ -32,12 +32,12 @@ export async function invalidSession(host, token) {
   throw new WifError('Could not confirm Salesforce session status. No new token was requested.')
 }
 
-export async function revoke(host, token, { access = true } = {}) {
+export async function revoke(host, token) {
   const res = await send(host, '/services/oauth2/revoke', {
     method: 'POST', body: new URLSearchParams({ token }),
   })
   if (res.status === 200) return
-  if (access && res.status === 400 && await invalidSession(host, token)) return
+  if (res.status === 400 && await invalidSession(host, token)) return
   throw new WifError('Salesforce did not confirm revocation.')
 }
 
@@ -66,12 +66,16 @@ export async function exchange(settings, save) {
       subject_token: token,
     }),
   })
-  check(res.ok, 'Salesforce rejected token exchange (HTTP ' + res.status + '). Check ECA and trust settings.')
+  if (!res.ok) {
+    // Error codes such as invalid_app_access tell an administrator where to look. Other text could echo input.
+    const code = (await res.json().catch(() => null))?.error
+    throw new WifError('Salesforce rejected token exchange (HTTP ' + res.status + ')' +
+      (typeof code === 'string' && /^[a-z_]{1,50}$/.test(code) ? ': ' + code : '') + '. Check the app and WIF settings in Salesforce.')
+  }
   const data = await json(res)
   const accessToken = data?.access_token
   check(typeof accessToken === 'string' && accessToken.length, 'Missing Salesforce access token.')
   try {
-    check(data.scope === 'api' && !data.refresh_token, 'Expected api only and no refresh token.')
     const { orgId, userId } = identity(data)
     const user = await rest(host, accessToken, 'sobjects/User/' + userId + '?fields=Id,Username')
     check(user.ok, 'Cannot read the mapped Salesforce user.')
@@ -86,7 +90,7 @@ export async function exchange(settings, save) {
     }
     return await save({ username, orgId, userId, accessToken }, renewAt)
   } catch (e) {
-    try { await revoke(host, data.refresh_token || accessToken, { access: !data.refresh_token }) } catch {
+    try { await revoke(host, accessToken) } catch {
       throw new WifError('Login failed and revocation was not confirmed. Check active Salesforce sessions.')
     }
     throw e

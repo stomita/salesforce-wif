@@ -51,15 +51,15 @@ globalThis.fetch = async (input, options) => {
         body.get('subject_token_type') !== 'urn:ietf:params:oauth:token-type:id_token' ||
         body.get('subject_token')?.split('.').length !== 3 || body.get('client_id') !== 'test-client' ||
         body.size !== 4 || options.method !== 'POST') throw Error('Invalid exchange body')
-    if (env.DENY) return Response.json({ error: 'secret-error-content' }, { status: 400 })
+    if (env.DENY) return Response.json({ error: env.DENY === '1' ? 'secret-error-content' : env.DENY }, { status: 400 })
     return Response.json({
-      access_token: fake(env.SESSION), scope: 'api', id: 'https://unused.invalid/id/' + org + '/' + user,
-      expires_in: env.TTL, refresh_token: env.REFRESH ? 'dummy-refresh' : undefined,
+      access_token: fake(env.SESSION), id: 'https://unused.invalid/id/' + org + '/' + user,
+      expires_in: env.TTL,
     })
   }
   if (url.pathname === '/services/oauth2/revoke') {
-    event(body.get('token') === (env.REFRESH ? 'dummy-refresh' : fake(env.SESSION)) ? 'revoke' : 'wrong-revoke')
-    return new Response(null, { status: env.FAIL_REVOKE ? 503 : 200 })
+    event(body.get('token') === fake(env.SESSION) ? 'revoke' : 'wrong-revoke')
+    return new Response(null, { status: 200 })
   }
   if (url.pathname.endsWith('/sobjects/User/' + user)) {
     if (headers.Authorization !== 'Bearer ' + fake(env.SESSION)) throw Error('Unexpected identity lookup')

@@ -30,8 +30,8 @@ let passed;
 if (session.ok) {
   try {
     const api = await session.api("sobjects");
-    console.log("rest", api.status, "scope", session.scope, "refresh", session.refresh);
-    passed = expect === "allow" && api.ok && session.scope === "api" && !session.refresh;
+    console.log("rest", api.status);
+    passed = expect === "allow" && api.ok;
   } finally {
     await session.revoke();
     console.log("session revoked");

@@ -1,62 +1,80 @@
 # Salesforce Workload Identity Federation
 
-Let a CI job or cloud workload call Salesforce APIs as an existing user. The workload exchanges a short-lived OpenID Connect (OIDC) ID token for a Salesforce session. It needs no Salesforce client secret, signing key, or refresh token.
+Let a CI job or cloud program call Salesforce APIs without storing a Salesforce secret.
 
-Administrators decide which issuers to trust and which Salesforce user each workload can access. Multiple jobs can share one integration user or use separate accounts. Add a compatible issuer or restrict a job to a branch by changing configuration in Setup. No Apex changes are required.
+Platforms such as GitHub Actions, AWS, and Google Cloud can give a running workload, such as a CI job, a function, or a container, a short-lived, signed ID token that says which workload it is. With this project (WIF), Salesforce accepts that token and returns a session for a user you chose in advance. There is no client secret, private key, or refresh token to store, rotate, or leak.
+
+The project has two parts.
+
+- **For the Salesforce org:** an Apex handler and two kinds of settings. An OIDC Provider states which issuer to trust. A Workload Identity states which Salesforce user a workload may act as. You add a workload in Setup, without changing code.
+- **For the workload:** a Salesforce CLI plugin that adds `sf org login wif`, and a small Node.js module for programs that call the API directly. In other languages, the exchange is [one HTTP request](docs/cloud.md#exchange).
 
 ## What you need
 
-- A Salesforce org with API access and **no namespace registered on the org itself**. Salesforce supports token exchange handlers in Enterprise, Performance, Unlimited, and Developer Editions. The verified environment is Developer Edition with API v68.0.
-- An active Salesforce user with the permissions the job needs. The handler's **Run As** user executes Apex. The **Target Username** determines whose data the job can access.
-- An issuer that signs ID tokens with RS256, publishes its keys over HTTPS, and supports a single string audience specific to this org and app. See [token requirements and trust boundaries](DESIGN.md).
+- An org in Enterprise, Performance, Unlimited, or Developer Edition with API access. It has been tested in Developer Edition with API v68.0.
+- Administrator access to that org, for the one-time setup.
+- An active Salesforce user for the workload to act as, with only the permissions the workload needs.
+- A workload on a platform that issues OpenID Connect (OIDC) ID tokens. GitHub Actions, AWS, and Google Cloud have been tested. Others work if they meet the [token requirements](docs/setup.md#prerequisites).
 
-## Install and configure
+## Get started
 
-Install ForceScript 0.2.0.1 and deploy WIF from source. You need Git, Salesforce CLI, and an authenticated administrator connection. Replace `your-org` with the alias of the destination org. Check the [prerequisites](docs/setup.md#prerequisites) first.
+**1. Set up the org.** You need Git and the Salesforce CLI, logged in to the org as an administrator. Replace `your-org` with the alias of that login.
 
 ```bash
 git clone https://github.com/stomita/salesforce-wif.git
 cd salesforce-wif
-sf package install --package 04tHt000000xRuaIAE -o your-org --wait 15 --security-type AdminsOnly
+sf package install --package ForceScript@0.2.0-1 -o your-org --wait 15 --publish-wait 10 --security-type AdminsOnly
 sf project deploy start --source-dir force-app -o your-org
 ```
 
-Wait for the installation to succeed before deploying. Deploy only `force-app`. The [administrator guide](docs/setup.md) walks through the remaining steps in Setup.
+The first `sf` command installs [ForceScript](https://github.com/stomita/forcescript), a scripting language that runs on Apex, and the second deploys WIF.
 
-1. Create one dedicated local External Client App (ECA). Enable token exchange in both settings and policies, turn off the secret requirement, and preauthorize **WIF Access**. Assign it to the target user.
-2. Create a token exchange handler using `WifHandler`. Make it the app's default, select a Run As user, and enable the handler.
-3. Allow the issuer's public key endpoint. Add an **OIDC Provider** and a **Workload Identity** for the exact subject. You can start with the [optional GitHub Actions, Google Cloud, and AWS examples](examples/README.md). Replace all placeholders and check the mapping before enabling the records.
+WIF uses ForceScript for access control based on the attributes of the workload's identity. Besides the subject, an ID token carries attributes (claims) that the platform vouches for, such as the repository, branch, and environment of a GitHub Actions job. The administrator can write a condition on these attributes, and WIF lets the workload in only if it holds. For example, `claims.ref === "refs/heads/main"` limits access to jobs on the `main` branch.
 
-## Run in the cloud
+Then follow the [setup guide](docs/setup.md) from step 3 to create the app and handler in Setup and register your workload.
 
-Assign a dedicated role or service account to the workload. That identity determines which Salesforce user it can become. Request an ID token for the configured audience from regional AWS STS (`GetWebIdentityToken`) or the Google Cloud metadata server. Exchange it at the approved Salesforce My Domain, check the user and permissions, call the API, and revoke the session.
+**2. Connect the workload.** Choose the guide for the way your workload calls Salesforce.
 
-| Choose | When | Example |
-|---|---|---|
-| A script with Salesforce CLI | The job already uses `sf` for queries or automation. | [One container](examples/container) for EC2, ECS, CodeBuild or Cloud Run jobs. Set `WIF_PROVIDER` to `aws` or `gcp`. |
-| A program using HTTP | The application needs to handle REST responses directly. | [Lambda and Cloud Run functions](examples/functions) using the same Node.js module. |
+| Your workload | Guide |
+|---|---|
+| Runs `sf` commands in GitHub Actions, AWS, Google Cloud, or elsewhere | [Use WIF with the Salesforce CLI](docs/cli.md) |
+| Is a program on AWS or Google Cloud that calls the API itself | [Use WIF from AWS and Google Cloud](docs/cloud.md) |
 
-Both paths use `SF_HOST`, `SF_CLIENT_ID`, `SF_AUDIENCE` and `SF_EXPECTED_USER_ID`. See the [cloud guide](docs/cloud.md) for identity permissions, the language-independent request and response, and setup. The [CLI guide](docs/cli.md) also covers a developer workstation and a trusted token command.
+With the CLI, a workload looks like this.
 
-[Verify access](docs/setup.md#verify) to both allowed and restricted records. Keep tokens out of logs, command arguments, and files. **An ID token can be reused until it expires. Salesforce sessions can outlive it.** [Stop new exchanges and revoke existing sessions](docs/setup.md#stop) separately.
+```bash
+sf org login wif --provider github --alias wif \
+  --instance-url https://example.my.salesforce.com \
+  --client-id YOUR_CONSUMER_KEY \
+  --audience urn:example:salesforce:finance
+sf data query -o wif --query 'SELECT Id, Name FROM Account LIMIT 10'
+```
 
-## GitHub Actions
+All three values come from the org setup. The URL is the org's My Domain, and the consumer key belongs to the app you create in [step 3](docs/setup.md#3-create-the-app). The audience is a name you choose and enter in the OIDC Provider in [step 7](docs/setup.md#7-register-issuers-and-workloads). WIF accepts only tokens made for that name.
 
-Give the job `id-token: write` and use a protected environment. Register [your repository's exact subject](docs/setup.md#github-actions) and restrict branches with an extra condition when needed. The [direct exchange workflow](.github/workflows/oidc-exchange.yml) uses Node.js. The [CLI workflow](.github/workflows/cli-login.yml) checks the target user and revokes the session in a cleanup step. See [CLI workflow setup](docs/cli.md#github-actions) for secrets and expected results.
+## Before you use it for real work
+
+- Give each workload its own identity on its platform. Everything that shares an identity gets the same access to Salesforce.
+- The Salesforce session has its own lifetime and continues after the ID token expires. To cut off a workload, [stop new logins and end its sessions](docs/setup.md#stop).
+
+[How WIF works](DESIGN.md) explains each check and what is left to Salesforce.
 
 ## Contributing
 
-Read the [design](DESIGN.md) before changing authentication behavior. For plugin changes, run the [offline CLI tests](cli/README.md#development). For Apex changes, use a **new disposable scratch org**. The scripts require Bash, Node.js 24, the npm distribution of Salesforce CLI (tested with 2.155.7), and an authenticated Developer Edition Dev Hub. Set `WIF_HUB` to its alias. Allow one free Salesforce Integration license and one free Salesforce license in addition to the administrator.
+Read [How WIF works](DESIGN.md) before changing how tokens are checked. For the plugin and the Node.js module, run the [offline tests](cli/README.md#development).
+
+For Apex, use a new disposable scratch org. You need Bash, Node.js 24, the npm distribution of Salesforce CLI (tested with 2.155.7), and a Developer Edition Dev Hub. The tests create two users, so the org needs one free Salesforce Integration license and one free Salesforce license.
 
 ```bash
+export WIF_HUB=your-dev-hub
 scripts/dev.sh scratch wif-dev-demo
-scripts/dev.sh install wif-dev-demo "$(node -p 'require("./sfdx-project.json").packageAliases["ForceScript@0.2.0-1"]')"
+scripts/dev.sh install wif-dev-demo ForceScript@0.2.0-1
 scripts/dev.sh deploy wif-dev-demo
 scripts/dev.sh configure wif-dev-demo
 scripts/dev.sh test wif-dev-demo
 ```
 
-The [development fixtures](dev) provide a sample ECA and handler for these tests. Run the tests serially in an empty scratch org. They change access and handler settings and serve test public keys through `https://httpbingo.org/base64/`. After an interruption, check active sessions and temporary settings.
+`configure` deploys the sample app and handler in [dev](dev). `test` runs the Apex tests and then real token exchanges. It publishes its temporary public keys through `https://httpbingo.org`, and changes access settings while it runs, so do not run it twice at once or in an org you use.
 
 ## License
 

@@ -7,15 +7,16 @@ import { Socket } from "node:net";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import { STSClient } from "@aws-sdk/client-sts";
-import { withSalesforce } from "../wif.mjs";
+import { exchangeToken } from "../wif.mjs";
 import { googleIdToken } from "../google.mjs";
-import { handler } from "../../examples/functions/aws-lambda.mjs";
-import { checkSalesforce } from "../../examples/functions/google-cloud.mjs";
 
 const host = "https://test.my.salesforce.com";
 const expected = "005000000000001AAA";
 const audience = "urn:job?a=1&b=2#part";
-const config = { SF_HOST: host, SF_CLIENT_ID: "fixture", SF_AUDIENCE: audience, SF_EXPECTED_USER_ID: expected };
+const config = { SF_HOST: host, SF_CLIENT_ID: "fixture", SF_AUDIENCE: audience };
+Object.assign(process.env, config);
+const { handler } = await import("../../examples/functions/aws-lambda.mjs");
+const { checkSalesforce } = await import("../../examples/functions/google-cloud.mjs");
 const now = Math.floor(Date.now() / 1000);
 const jwt = (exp = now + 300) => {
   const part = v => Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -34,31 +35,28 @@ beforeEach(t => {
   t.mock.method(console, "log", () => assert.fail("Unexpected application log."));
 });
 
-function salesforce(t, overrides = {}, { rest = 200, revoke = 200 } = {}) {
+const records = [{ Id: expected, Username: "work@example.invalid" }];
+
+function salesforce(t, { token = 200, rest = 200 } = {}) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(options.redirect, "error");
     assert.equal(new URL(url).origin, host);
     const endpoint = new URL(url).pathname.split("/").pop();
     calls.push(endpoint);
     if (endpoint === "token") {
       assert.equal(options.method, "POST");
+      assert.equal(options.redirect, "error");
       assert.deepEqual(Object.fromEntries(options.body), {
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
         subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
         subject_token: jwt(), client_id: "fixture",
       });
-      return Response.json({ id: "https://unused.invalid/id/org/" + expected, scope: "api",
-        access_token: "mock-session", ...overrides });
+      if (token !== 200) return Response.json({ error: "invalid_request" }, { status: token });
+      return Response.json({ id: "https://unused.invalid/id/org/" + expected, access_token: "mock-session" });
     }
-    if (endpoint === "revoke") {
-      assert.equal(options.method, "POST");
-      assert.equal(options.body.get("token"), overrides.refresh_token || "mock-session");
-      return new Response("", { status: revoke });
-    }
-    assert.equal(endpoint, "sobjects");
+    assert.equal(endpoint, "query");
     assert.equal(options.headers.Authorization, "Bearer mock-session");
-    return new Response("private-response", { status: rest });
+    return Response.json({ records }, { status: rest });
   });
   return calls;
 }
@@ -76,7 +74,7 @@ test("Lambda uses regional STS and a separate session for each warm invocation",
     });
     return send.call(this, command, options);
   });
-  for (let i = 0; i < 2; i++) assert.deepEqual(await handler(), { ok: true });
+  for (let i = 0; i < 2; i++) assert.deepEqual(await handler(), records);
   assert.equal(requests.length, 2);
   for (const request of requests) {
     assert.equal(request.hostname, "sts.us-west-2.amazonaws.com");
@@ -85,51 +83,34 @@ test("Lambda uses regional STS and a separate session for each warm invocation",
     assert.equal(body.get("Audience.member.1"), audience);
     assert.equal(body.get("SigningAlgorithm"), "RS256");
   }
-  assert.deepEqual(calls, ["token", "sobjects", "revoke", "token", "sobjects", "revoke"]);
+  assert.deepEqual(calls, ["token", "query", "token", "query"]);
 });
 
-for (const rest of [200, 403]) {
-  test("Cloud Run returns only status and revokes after REST " + rest, async t => {
-    const calls = salesforce(t, {}, { rest });
-    const api = t.mock.method(metadata, "instance", async () => jwt());
-    let status;
-    await checkSalesforce({}, { status(code) {
-      status = code;
-      return { end: (...args) => assert.equal(args.length, 0) };
-    } });
-    const path = api.mock.calls[0].arguments[0].property;
-    assert.equal(path.split("?")[0], "service-accounts/default/identity");
-    assert.equal(new URLSearchParams(path.split("?")[1]).get("audience"), audience);
-    assert.equal(status, rest === 200 ? 204 : 502);
-    assert.deepEqual(calls, ["token", "sobjects", "revoke"]);
-  });
-}
-
-for (const [name, fields] of Object.entries({
-  user: { id: "https://unused.invalid/id/org/005000000000002AAA" },
-  scope: { scope: "api refresh_token" }, refresh: { refresh_token: "mock-refresh" },
-})) {
-  test("unexpected " + name + " stops before REST and revokes", async t => {
-    const calls = salesforce(t, fields);
-    await assert.rejects(withSalesforce(() => jwt(), assert.fail), /Unexpected Salesforce/);
-    assert.deepEqual(calls, ["token", "revoke"]);
-  });
-}
-
-test("15 character user ID accepted, unconfirmed revocation fails the invocation", async t => {
-  const calls = salesforce(t, { id: "https://unused.invalid/id/org/" + expected.slice(0, 15) }, { revoke: 500 });
-  await assert.rejects(withSalesforce(() => jwt(), get => get("sobjects")), /Revocation failed/);
-  assert.deepEqual(calls, ["token", "sobjects", "revoke"]);
-});
-
-test("no exchange on missing, expired or unavailable ID token", async t => {
+test("Cloud Run function returns the query result", async t => {
   const calls = salesforce(t);
-  for (const get of [() => undefined, () => jwt(now), () => { throw Error("private-response"); }]) {
-    await assert.rejects(withSalesforce(get, assert.fail), e => !e.message.includes("private-response"));
-  }
-  t.mock.method(STSClient.prototype, "send", async () => { throw Error("private-response"); });
-  await assert.rejects(handler(), /^Error: WIF check failed\.$/);
-  assert.deepEqual(calls, []);
+  const api = t.mock.method(metadata, "instance", async () => jwt());
+  let body;
+  await checkSalesforce({}, { json(value) { body = value; } });
+  const path = api.mock.calls[0].arguments[0].property;
+  assert.equal(path.split("?")[0], "service-accounts/default/identity");
+  assert.equal(new URLSearchParams(path.split("?")[1]).get("audience"), audience);
+  assert.deepEqual(body, records);
+  assert.deepEqual(calls, ["token", "query"]);
+});
+
+test("exchangeToken returns what an API client needs", async t => {
+  salesforce(t);
+  assert.deepEqual(await exchangeToken({ instanceUrl: host + "/", clientId: "fixture", idToken: jwt() }),
+    { accessToken: "mock-session", instanceUrl: host, userId: expected });
+});
+
+test("a rejected exchange and a failed API request throw", async t => {
+  salesforce(t, { token: 400 });
+  await assert.rejects(exchangeToken({ instanceUrl: host, clientId: "fixture", idToken: jwt() }),
+    /HTTP 400\): invalid_request/);
+  salesforce(t, { rest: 403 });
+  t.mock.method(metadata, "instance", async () => jwt());
+  await assert.rejects(checkSalesforce({}, {}), /HTTP 403/);
 });
 
 test("a silent metadata server fails within four seconds", async t => {

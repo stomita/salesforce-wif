@@ -12,21 +12,11 @@ esac
   exit 2
 }
 
-logout() {
-  if ! sf org logout wif -o wif --json >/dev/null 2>&1; then
-    echo 'Revocation unconfirmed. Check Salesforce sessions.' >&2
-    exit 1
-  fi
-}
-
 if ! login=$(sf org login wif --provider "$WIF_PROVIDER" --instance-url "$SF_HOST" \
     --client-id "$SF_CLIENT_ID" --audience "$SF_AUDIENCE" --alias wif --json 2>/dev/null); then
   echo 'WIF login failed.' >&2
   exit 1
 fi
-trap logout EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
 
 # Only report the outcome. The alias, login and query results stay in this job.
 if ! sf data query -o wif --api-version 68.0 --json 2>/dev/null \
@@ -43,4 +33,7 @@ if ! sf data query -o wif --api-version 68.0 --json 2>/dev/null \
   echo 'Query or identity check failed.' >&2
   exit 1
 fi
+
+# Add your own commands here.
+
 echo 'User query passed.'

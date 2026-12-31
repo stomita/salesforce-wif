@@ -29,7 +29,6 @@ export async function exchange(host, clientId, jwt, handler) {
     throw new Error("Non-JSON OAuth response.");
   });
   const access = typeof data?.access_token === "string" && data.access_token.trim();
-  const refresh = typeof data?.refresh_token === "string" && data.refresh_token.trim();
   const api = (path) => request(origin + "/services/data/v68.0/" + path, {
     headers: { Authorization: "Bearer " + access },
   });
@@ -37,19 +36,18 @@ export async function exchange(host, clientId, jwt, handler) {
     status: r.status,
     error: typeof data?.error === "string" && /^[a-z_]{1,50}$/.test(data.error) ? data.error : undefined,
     ok: r.ok && !!access,
+    accessToken: access || undefined,
     user: typeof data?.id === "string" ? data.id.split("/").pop() : undefined,
-    refresh: data?.refresh_token !== undefined,
-    scope: data?.scope,
     api,
     revoke: async ({ allowExpired = false } = {}) => {
-      if (!access && !refresh) return;
+      if (!access) return;
       const res = await request(origin + "/services/oauth2/revoke", {
         method: "POST",
-        body: new URLSearchParams({ token: refresh || access }),
+        body: new URLSearchParams({ token: access }),
       });
       await res.body?.cancel();
       if (res.status === 200) return;
-      if (allowExpired && access && !refresh && res.status === 400) {
+      if (allowExpired && res.status === 400) {
         const probe = await api("sobjects");
         await probe.body?.cancel();
         if (probe.status === 401) return;

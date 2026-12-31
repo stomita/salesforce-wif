@@ -65,12 +65,6 @@ if (p.commaSeparatedPermissionSet !== "WifAccess")
   throw Error("ECA permission missing");
 const handler = "OauthTokenExchangeHandler";
 const h = await metadata(handler, devHandler);
-console.log(
-  "handler before",
-  h.isEnabled,
-  h.isProtected,
-  h.enablements?.length,
-);
 await saveMeta(handler, {
   ...h,
   enablements: [

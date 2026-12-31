@@ -44,7 +44,6 @@ jobs:
 
       # Public logs must contain neither CLI responses nor organization details.
       - name: Check exchange and mapped user
-        id: login
         shell: bash
         env:
           SF_HOST: ${{ secrets.SF_HOST }}
@@ -57,10 +56,8 @@ jobs:
           set -euo pipefail
           [[ -n "$SF_HOST" && -n "$SF_CLIENT_ID" ]]
           [[ "$EXPECT" == deny || "$SF_EXPECTED_USER_ID" =~ ^005[A-Za-z0-9]{15}$ ]]
-          if login=$(sf org login wif --provider github --audience "$SF_AUDIENCE" \
+          if ! login=$(sf org login wif --provider github --audience "$SF_AUDIENCE" \
             --instance-url "$SF_HOST" --client-id "$SF_CLIENT_ID" --alias wif --json 2>/dev/null); then
-            echo 'logged_in=true' >> "$GITHUB_OUTPUT"
-          else
             if [[ "$EXPECT" == deny ]] && jq -e '
               .status == 1 and .commandName == "LoginWif" and
               (.message | startswith("Salesforce rejected token exchange (HTTP 400)"))
@@ -85,13 +82,3 @@ jobs:
               .result.records[0].Username == env.LOGIN_USER
             ' >/dev/null 2>&1
           echo "Login and user query passed"
-
-      - name: Revoke WIF session
-        if: ${{ always() && steps.login.outputs.logged_in == 'true' }}
-        run: |
-          set +x
-          if ! sf org logout wif -o wif --json >/dev/null 2>&1; then
-            echo "Revocation not confirmed. Check active Salesforce sessions." >&2
-            exit 1
-          fi
-          echo "Session revoked"
