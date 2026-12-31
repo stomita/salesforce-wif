@@ -2,6 +2,10 @@
 
 The plugin obtains an OIDC ID token, exchanges it for a Salesforce API session, and saves a CLI login. Use ordinary `sf` commands against that login. Finish with **`sf org logout wif`** to revoke the session.
 
+## Run in the cloud
+
+Choose the [CLI container](../examples/container) to run an existing script on EC2, ECS, CodeBuild or Cloud Run jobs. Choose [direct API calls](../examples/functions) to process data inside a Lambda or Cloud Run function. Both use the [workload identity and exchange steps](cloud.md). Neither example requires a cloud CLI at runtime.
+
 ## Before you start
 
 Ask an administrator to [set up WIF](setup.md) with a dedicated local ECA, a default handler, and a mapping for your job. The **Target Username** determines API access. The handler's Run As privileges stay with the execution account.
@@ -15,6 +19,7 @@ Get these values from the administrator. Never derive the destination from an in
 | `SF_HOST` | HTTPS My Domain URL without a trailing slash |
 | `SF_CLIENT_ID` | Consumer key of the dedicated ECA in that org |
 | `SF_AUDIENCE` | Exact audience registered for that org and app |
+| `SF_EXPECTED_USER_ID` | 18-character target user ID for the container and function examples |
 
 ## Install the plugin
 
@@ -27,7 +32,7 @@ sf plugins link "$PWD/cli" --no-install
 sf org login wif --help
 ```
 
-Link only a trusted checkout. The CLI loads the plugin before other commands as well. Keep the linked directory in place while using it.
+Link only a trusted checkout. The CLI loads the plugin before other commands as well. Keep the linked directory in place while using it. The install copies the local `node/` package. Repeat `npm ci --prefix cli --ignore-scripts` after updating that package.
 
 ## Log in and run a query
 
@@ -39,6 +44,8 @@ The example uses `command`. Set `WIF_ISSUER` to the absolute path of a trusted e
 | Google Cloud attached service account | `--provider gcp` |
 | Google Cloud service account impersonation | `--provider gcp --impersonate-service-account "$SERVICE_ACCOUNT_EMAIL"` |
 | GitHub Actions | `--provider github` |
+
+For AWS, set `AWS_REGION` or configure the profile region. For a PC using Google impersonation, first run `gcloud auth application-default login` as the user with OpenID token creation rights on the target. The plugin reads user ADC on each login or renewal. Do not install user ADC or a key file on the cloud job.
 
 Review the [provider requirements](../cli/README.md#id-token-providers) first. The following commands display the username and query results. Use a private terminal with tracing disabled.
 
@@ -82,9 +89,9 @@ A token acquisition or network failure fails either check. HTTP 400 alone does n
 
 ## Compatibility
 
-With Salesforce CLI 2.155.7, login, query, renewal, and logout have been verified with `command`, AWS, and Google Cloud service account impersonation. The `command` path supports both explicit and default org selection. Three simultaneous commands after session loss obtained one replacement ID token. The exchange response contained no session lifetime. Logout left no active sessions for the target.
+With Salesforce CLI 2.155.7, login, query, renewal, and logout have been verified with `command`. With `aws`, login, query, logout, and rejection of an unregistered role have been verified in AWS CodeBuild. With `gcp`, login, query, and logout have been verified in a Cloud Run job and on a workstation with service account impersonation. An unregistered service account was rejected. In GitHub Actions, login, query, logout, and rejection of an unregistered environment have been verified. The `command` path supports both explicit and default org selection. Three simultaneous commands after session loss obtained one replacement ID token. The exchange response contained no session lifetime. Logout left no active sessions for the target.
 
-The Google Cloud metadata server path and the plugin's GitHub Actions path have not been verified against live issuers. The [direct GitHub exchange](../.github/workflows/oidc-exchange.yml) uses a separate Node.js script.
+The [direct GitHub exchange](../.github/workflows/oidc-exchange.yml) uses a separate Node.js script.
 
 ## If you cannot install the plugin
 

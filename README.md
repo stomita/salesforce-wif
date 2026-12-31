@@ -27,47 +27,18 @@ Wait for the installation to succeed before deploying. Deploy only `force-app`. 
 2. Create a token exchange handler using `WifHandler`. Make it the app's default, select a Run As user, and enable the handler.
 3. Allow the issuer's public key endpoint. Add an **OIDC Provider** and a **Workload Identity** for the exact subject. You can start with the [optional GitHub Actions, Google Cloud, and AWS examples](examples/README.md). Replace all placeholders and check the mapping before enabling the records.
 
-## Make your first connection
+## Run in the cloud
 
-Ask the administrator for the My Domain URL, consumer key, audience, and expected 18-character target user ID. Request an ID token with that audience. Send the token only to the approved My Domain.
+Assign a dedicated role or service account to the workload. That identity determines which Salesforce user it can become. Request an ID token for the configured audience from regional AWS STS (`GetWebIdentityToken`) or the Google Cloud metadata server. Exchange it at the approved Salesforce My Domain, check the user and permissions, call the API, and revoke the session.
 
-The following Node.js example uses [exchange.mjs](scripts/exchange.mjs) from the repository root. Supply the ID token in memory as `idToken` and the other values from trusted configuration. The helper sends the OAuth token exchange request and keeps the access token private.
+| Choose | When | Example |
+|---|---|---|
+| A script with Salesforce CLI | The job already uses `sf` for queries or automation. | [One container](examples/container) for EC2, ECS, CodeBuild or Cloud Run jobs. Set `WIF_PROVIDER` to `aws` or `gcp`. |
+| A program using HTTP | The application needs to handle REST responses directly. | [Lambda and Cloud Run functions](examples/functions) using the same Node.js module. |
 
-```js
-import { exchange } from './scripts/exchange.mjs'
-
-export async function checkAccess({ host, clientId, idToken, expectedUserId }) {
-  if (!/^005[A-Za-z0-9]{15}$/.test(expectedUserId)) throw new Error('Invalid target ID')
-  const session = await exchange(host, clientId, idToken)
-  try {
-    if (!session.ok || session.user?.slice(0, 15) !== expectedUserId.slice(0, 15) ||
-        session.scope !== 'api' || session.refresh) {
-      throw new Error('Unexpected Salesforce login result')
-    }
-    const response = await session.api('sobjects')
-    if (response.status !== 200) throw new Error('Salesforce API check failed')
-  } finally {
-    await session.revoke()
-  }
-}
-```
+Both paths use `SF_HOST`, `SF_CLIENT_ID`, `SF_AUDIENCE` and `SF_EXPECTED_USER_ID`. See the [cloud guide](docs/cloud.md) for identity permissions, the language-independent request and response, and setup. The [CLI guide](docs/cli.md) also covers a developer workstation and a trusted token command.
 
 [Verify access](docs/setup.md#verify) to both allowed and restricted records. Keep tokens out of logs, command arguments, and files. **An ID token can be reused until it expires. Salesforce sessions can outlive it.** [Stop new exchanges and revoke existing sessions](docs/setup.md#stop) separately.
-
-## Salesforce CLI
-
-The [CLI plugin](docs/cli.md) obtains an ID token, logs in, and renews an expired session before supported commands. It supports GitHub Actions, Google Cloud, AWS, and a trusted local command. For example, after linking the plugin on an AWS workload with an authorized role, run the following in a private terminal.
-
-```bash
-set +x
-sf org login wif --provider aws --instance-url "$SF_HOST" \
-  --client-id "$SF_CLIENT_ID" --audience "$SF_AUDIENCE" --alias wif
-# Check the returned username before querying.
-sf data query -o wif --query 'SELECT Id FROM User LIMIT 1'
-sf org logout wif -o wif
-```
-
-Always run `sf org logout wif` after a successful login, even if the query fails. See [provider requirements](cli/README.md#id-token-providers) for the AWS CLI command and other options.
 
 ## GitHub Actions
 

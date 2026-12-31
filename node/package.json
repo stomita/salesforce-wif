@@ -1,0 +1,19 @@
+{
+  "name": "salesforce-wif-node",
+  "private": true,
+  "version": "0.1.0",
+  "files": [
+    "*.mjs"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sts": "3.1199.0",
+    "google-auth-library": "11.4.1"
+  }
+}

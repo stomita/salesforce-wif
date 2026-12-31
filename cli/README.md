@@ -12,21 +12,25 @@ Grant the job `id-token: write`. The plugin uses the runner's `ACTIONS_ID_TOKEN_
 
 ### Google Cloud (`gcp`)
 
-By default the plugin requests an ID token for the attached service account from the [metadata server](https://docs.cloud.google.com/docs/authentication/get-id-token). For impersonation, specify `--impersonate-service-account SERVICE_ACCOUNT_EMAIL`.
+Use a dedicated service account per function or job. On Compute Engine, Cloud Run or a suitably configured GKE workload, use the attached account with no credential file. The shared [Google provider](../node/google.mjs) uses the metadata client in `google-auth-library`. It limits the wait for a [metadata ID token](https://docs.cloud.google.com/docs/authentication/get-id-token) to four seconds.
 
-Enable `iamcredentials.googleapis.com` and grant the caller [Service Account OpenID Connect Identity Token Creator](https://docs.cloud.google.com/iam/docs/service-account-permissions) (`roles/iam.serviceAccountOpenIdTokenCreator`) on the target service account. This role supplies `iam.serviceAccounts.getOpenIdToken`. The plugin runs `gcloud auth print-access-token` for the signed-in caller, then calls [generateIdToken](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken) for the target account and requested audience. It does not need to mint an access token for the target account.
+On a workstation, enable `iamcredentials.googleapis.com`. Grant the signed-in user [Service Account OpenID Connect Identity Token Creator](https://docs.cloud.google.com/iam/docs/service-account-permissions) (`roles/iam.serviceAccountOpenIdTokenCreator`) on the dedicated target service account. A new grant can take a few minutes to apply, with HTTP 403 until then. Run `gcloud auth application-default login` once as that user. Use `--provider gcp --impersonate-service-account SERVICE_ACCOUNT_EMAIL`. The plugin authenticates as the **user** and calls [generateIdToken](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken) for the **target**. This needs `iam.serviceAccounts.getOpenIdToken` on the target. It never requests an access token for that account. Existing gcloud CLI login alone does not configure ADC.
 
-For Google-issued service account ID tokens, use `https://accounts.google.com` as Issuer and `https://www.googleapis.com/oauth2/v3/certs` as JWKS URL. Match the service account's numeric `sub` as a **string**. The email field is a separate identifier. The verified impersonation path returned a 21-digit subject, RS256 signature, and 3,600-second lifetime.
+The provider follows [ADC lookup order](https://docs.cloud.google.com/docs/authentication/application-default-credentials) with a restricted set of credential types. A file from `GOOGLE_APPLICATION_CREDENTIALS` or the local ADC location takes precedence over metadata. Service account keys, impersonated ADC files and external credential files are rejected. Only `authorized_user` ADC with the impersonation flag is allowed. Protect the [local ADC file](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment), which contains a user refresh token. The plugin never invokes gcloud.
+
+Use `https://accounts.google.com` as Issuer and `https://www.googleapis.com/oauth2/v3/certs` as JWKS URL. Register the service account's numeric `sub` as a string.
 
 ### AWS (`aws`)
 
-Use a regional STS endpoint, an authorized IAM role, and an AWS CLI version that supports [aws sts get-web-identity-token](https://docs.aws.amazon.com/cli/latest/reference/sts/get-web-identity-token.html). The plugin requests RS256 and a single audience. Register the IAM role ARN as Subject and confirm the issuer's exact claims. The verified role token had a string audience and the default lifetime of 300 seconds. An array audience fails validation.
+Enable [outbound identity federation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_outbound_getting_started.html) and give a dedicated workload role permission to call `sts:GetWebIdentityToken` for the configured audience. The subject is the role ARN. Everyone using the role shares it, including users of the same IAM Identity Center permission set. It identifies neither a person nor a device or function. Never map a shared or administrator role. Give each Lambda function its own execution role.
+
+Set `AWS_REGION`, `AWS_DEFAULT_REGION` or a shared profile region. The [AWS provider](../node/aws.mjs) uses regional STS, RS256, one audience and the [SDK credential chain](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html). Use the workload role or a dedicated local profile with an active SSO session (`AWS_PROFILE`). Temporary environment credentials also work. Check for inherited credentials that could select another role. The plugin never invokes the AWS CLI. See [cloud setup](../docs/cloud.md#aws) for policy and runtime details.
 
 ### Local executable (`command`)
 
 Specify `--token-command /absolute/path/to/issuer`. The plugin invokes this executable without arguments or shell expansion, passing the audience in `WIF_AUDIENCE`. Write exactly one ID token to standard output. If you need arguments or pipes, put them in a trusted wrapper.
 
-Renewal runs the executable with the caller's privileges. It can read inherited environment variables. The plugin removes `SF_ACCESS_TOKEN`, `SFDX_ACCESS_TOKEN`, and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` from subprocess environments. Protect the executable, its parent directories, and the search path for `aws` and `gcloud`. Avoid executable paths in untrusted checkouts.
+Renewal runs the executable with the caller's privileges. It can read inherited environment variables. The plugin removes `SF_ACCESS_TOKEN`, `SFDX_ACCESS_TOKEN`, and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` from subprocess environments. Protect the executable, its parent directories and any tools it invokes. Avoid executable paths in untrusted checkouts.
 
 ## Inspect a token
 
@@ -60,8 +64,10 @@ Salesforce CLI stores the authorization in `AuthInfo`. The per-user file in `~/.
 Use Node.js 24 and the npm distribution of Salesforce CLI. From the repository root, run the following commands. No build step is required.
 
 ```bash
+npm ci --prefix node --ignore-scripts
+npm --prefix node test
 npm ci --prefix cli --ignore-scripts
 npm --prefix cli test
 ```
 
-The tests link the plugin into a temporary home directory and run the real CLI. They simulate issuance, exchange, REST, revocation, and SOQL and substitute local executables for AWS CLI and gcloud. Coverage includes regular login protection, expiry, concurrent commands, use of the renewed session by the original command, output filtering, and revocation failures. The development environment uses macOS and CLI 2.155.7. Other CLI versions and Windows remain unverified.
+The tests link the plugin into a temporary home directory and run the real CLI. They simulate issuance, exchange, REST, revocation, and SOQL and mock both provider SDKs. See [what has been verified live](../docs/cloud.md#verification-boundary). Coverage includes regular login protection, expiry, concurrent commands, use of the renewed session by the original command, output filtering, and revocation failures. The development environment uses macOS and CLI 2.155.7. Other CLI versions and Windows remain unverified.

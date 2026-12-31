@@ -178,3 +178,22 @@ test('JSON success, operational errors and usage errors match sf exit codes', t 
   assert.equal(json(logout, 1, { FAIL_REVOKE: '1' }).commandName, 'LogoutWif')
   assert.equal(json(logout, 0).username, 'work@example.invalid')
 })
+
+for (const provider of ['aws', 'gcp']) {
+  test(provider + ' uses the saved provider and account on renewal', t => {
+    const { run, home } = isolated(t)
+    const args = login.map(value => value === 'github' ? provider : value)
+    const config = { TEST_PROVIDER: provider, AWS_REGION: 'us-west-2' }
+    if (provider === 'gcp') {
+      args.push('--impersonate-service-account', 'job@test.iam.gserviceaccount.com')
+      config.GOOGLE_APPLICATION_CREDENTIALS = join(home, 'adc.json')
+      writeFileSync(config.GOOGLE_APPLICATION_CREDENTIALS, JSON.stringify({
+        type: 'authorized_user', client_id: 'fixture', client_secret: 'fixture', refresh_token: 'fixture',
+      }))
+    }
+    assert.deepEqual(run(args, config).events, [provider, 'exchange'])
+    assert.deepEqual(run(query, { ...config, EXPIRED: '1', SESSION: '2', EXPECT: '2' }).events,
+      ['probe', provider, 'exchange', 'query-ok'])
+    assert.deepEqual(run(logout, { SESSION: '2' }).events, ['revoke'])
+  })
+}

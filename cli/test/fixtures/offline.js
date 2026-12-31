@@ -10,7 +10,7 @@ if (env.WIF_TEST_HOME !== env.HOME || !env.HOME.includes('wif-test-')) throw Err
 Socket.prototype.connect = () => { throw Error('Network disabled.') }
 const events = join(env.HOME, 'events')
 const event = type => appendFileSync(events, type + '\n')
-const sf = createRequire(realpathSync(process.argv[1]))('@salesforce/core')
+const sf = createRequire(realpathSync(process.argv[1] || env.TEST_SF_BIN))('@salesforce/core')
 const org = '00D' + '0'.repeat(12)
 const user = '005' + '0'.repeat(11) + (env.CHANGED ? '2' : '1')
 const username = 'work@example.invalid'
@@ -24,6 +24,11 @@ const jwt = () => {
 }
 sf.Connection.prototype.retrieveMaxApiVersion = async () => '68.0'
 sf.Connection.prototype.query = async function (soql) {
+  if (env.TEST_JOB && soql.includes('SELECT Id, Username FROM User WHERE Id =')) {
+    event('query')
+    if (env.FAIL_QUERY) throw Error('private query failure')
+    return { records: [{ Username: username, Id: user + 'AAA' }], done: true, totalSize: 1 }
+  }
   if (soql === 'SELECT Id FROM User') event(this.accessToken === fake(env.EXPECT) ? 'query-ok' : 'query-wrong-session')
   return { records: [], done: true, totalSize: 0 }
 }
@@ -74,4 +79,32 @@ globalThis.fetch = async (input, options) => {
     return env.EXPIRED ? Response.json([{ errorCode: 'INVALID_SESSION_ID' }], { status: 401 }) : Response.json({})
   }
   throw Error('Unexpected request')
+}
+
+// Use the same SDK prototypes as the linked plugin, with no network or cloud profiles.
+if (env.TEST_PROVIDER === 'aws') {
+  const { STSClient } = await import('@aws-sdk/client-sts')
+  STSClient.prototype.send = async command => {
+    if (command.input.Audience[0] !== 'dev') throw Error('Unexpected audience')
+    event('aws')
+    return { WebIdentityToken: jwt() }
+  }
+}
+if (env.TEST_PROVIDER === 'gcp' && env.TEST_JOB) {
+  const { Compute } = await import('google-auth-library')
+  Compute.prototype.fetchIdToken = async () => { event('gcp'); return jwt() }
+} else if (env.TEST_PROVIDER === 'gcp') {
+  const { UserRefreshClient } = await import('google-auth-library')
+  UserRefreshClient.prototype.request = async options => {
+    if (!options.url.endsWith('/job@test.iam.gserviceaccount.com:generateIdToken') ||
+        options.data.audience !== 'dev') throw Error('Unexpected impersonation')
+    event('gcp')
+    return { data: { token: jwt() } }
+  }
+}
+if (env.TEST_JOB) {
+  sf.Connection.prototype.request = async url => {
+    if (!url.endsWith('&columns=true')) throw Error('Unexpected request')
+    return { columnMetadata: [{ columnName: 'Id' }, { columnName: 'Username' }] }
+  }
 }

@@ -6,7 +6,7 @@
     <protected>false</protected>
     <values>
         <field>Issuer__c</field>
-        <value xsi:type="xsd:string">https://000000000000.tokens.sts.global.api.aws</value>
+        <value xsi:type="xsd:string">https://00000000-0000-0000-0000-000000000000.tokens.sts.global.api.aws</value>
     </values>
     <values>
         <field>Audience__c</field>
@@ -14,7 +14,7 @@
     </values>
     <values>
         <field>JwksUrl__c</field>
-        <value xsi:type="xsd:string">https://000000000000.tokens.sts.global.api.aws/.well-known/jwks.json</value>
+        <value xsi:type="xsd:string">https://00000000-0000-0000-0000-000000000000.tokens.sts.global.api.aws/.well-known/jwks.json</value>
     </values>
     <values>
         <field>Enabled__c</field>

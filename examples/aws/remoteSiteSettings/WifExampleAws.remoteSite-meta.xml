@@ -3,5 +3,5 @@
     <description>WIF example for AWS. Verify the JWKS origin before activation.</description>
     <disableProtocolSecurity>false</disableProtocolSecurity>
     <isActive>false</isActive>
-    <url>https://000000000000.tokens.sts.global.api.aws</url>
+    <url>https://00000000-0000-0000-0000-000000000000.tokens.sts.global.api.aws</url>
 </RemoteSiteSetting>

@@ -1,0 +1,7 @@
+**
+!node/package.json
+!node/*.mjs
+!cli/.npmrc
+!cli/package*.json
+!cli/src/**
+!examples/container/run.sh

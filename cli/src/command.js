@@ -6,7 +6,7 @@ export const sourceFlags = {
   provider: Flags.string({ required: true, options: providers, summary: 'ID token provider.' }),
   audience: Flags.string({ required: true, summary: 'Expected single OIDC audience.' }),
   'token-command': Flags.string({ summary: 'Absolute executable path for command. No shell or arguments.' }),
-  'impersonate-service-account': Flags.string({ summary: 'Use gcloud for this GCP service account instead of metadata.' }),
+  'impersonate-service-account': Flags.string({ summary: 'Request an ID token for this service account using Google user ADC.' }),
 }
 
 export class WifCommand extends Command {

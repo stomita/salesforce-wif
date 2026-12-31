@@ -9,7 +9,8 @@
   "dependencies": {
     "@oclif/core": "5.1.8",
     "@salesforce/core": "9.3.6",
-    "proper-lockfile": "4.1.2"
+    "proper-lockfile": "4.1.2",
+    "salesforce-wif-node": "file:../node"
   },
   "oclif": {
     "bin": "sf",
