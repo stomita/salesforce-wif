@@ -41,7 +41,7 @@ WIF only names the user. Salesforce handles the rest.
 - **Who may use the app.** Only users that the app's policy allows.
 - **What the session can do.** The app's scopes and the user's own permissions set the limits.
 
-The [setup guide](docs/setup.md#3-create-the-app) explains how to configure the app.
+The [setup command](docs/setup.md#2-install-and-configure-wif) configures the app this way.
 
 ## After the exchange
 

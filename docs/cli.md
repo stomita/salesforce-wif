@@ -5,20 +5,19 @@ This plugin adds a login command to the Salesforce CLI (`sf`). The command lets 
 | Command | What it does |
 |---|---|
 | `sf org login wif` | Gets an ID token, exchanges it for a Salesforce session, and saves the login under an alias |
+| `sf wif setup` | Installs and configures WIF in an org. This is for the [administrator](setup.md). |
 | `sf wif token` | Gets an ID token and shows selected claims, to [compare with the settings in Salesforce](../cli/README.md#inspect-a-token) |
 
 ## Install the plugin
 
-Run these commands at the root of a clone of this repository with Node.js 24. Skip the first line if you already have the Salesforce CLI.
+Skip the first line if you already have the Salesforce CLI.
 
 ```bash
-npm install --global @salesforce/cli@2.155.7
-npm ci --prefix cli --ignore-scripts
-sf plugins link "$PWD/cli" --no-install
-sf org login wif --help
+npm install --global @salesforce/cli
+sf plugins install sf-plugin-wif
 ```
 
-The CLI runs the plugin from the clone, so keep the directory in place. After updating the clone, repeat the `npm ci` command.
+The CLI asks you to confirm, because Salesforce does not sign the plugin.
 
 ## Before you log in
 
@@ -72,7 +71,7 @@ To remove the login from a machine you keep using, run `sf org logout -o wif`. A
 
 ## GitHub Actions
 
-Ask the administrator to [register the job](setup.md#github-actions). Then add these steps to it. The example stores the org's URL and the consumer key as repository secrets. Replace `COMMIT_SHA` with the commit of this repository to use.
+Ask the administrator to [register the job](setup.md#github-actions). Then add these steps to it. The example stores the org's URL and the consumer key as repository secrets.
 
 ```yaml
 jobs:
@@ -80,22 +79,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: stomita/salesforce-wif
-          ref: COMMIT_SHA
-          path: salesforce-wif
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Install the CLI and the plugin
         run: |
-          npm install --global @salesforce/cli@2.155.7
-          npm ci --prefix salesforce-wif/cli --ignore-scripts
-          sf plugins link "$PWD/salesforce-wif/cli" --no-install
+          npm install --global @salesforce/cli
+          echo y | sf plugins install sf-plugin-wif@0.1.0
       - name: Log in
         run: |
           sf org login wif --provider github --alias wif \

@@ -48,6 +48,16 @@ This shows the issuer (`iss`), subject (`sub`), audience (`aud`), timestamps, al
 
 `--show-token` returns the token itself instead. Anyone who has it can log in as the workload until it expires, so never let it reach a log.
 
+## Set up an org without questions
+
+`sf wif setup` asks its questions in a terminal. In a script, answer them with flags and add `--no-prompt`, which also skips the confirmation.
+
+```bash
+sf wif setup -o your-org --app-name "Salesforce WIF" --run-as admin@example.com --no-prompt --json
+```
+
+Without `--app-name`, the app is called `Salesforce WIF`. Without `--run-as`, the handler runs as the user of the login. If an app with that name exists, the command uses it. It turns on token exchange without a secret, limits the app to approved users, and adds **WIF Access** to its permission sets. It keeps the app's scopes and callback URL.
+
 ## Output and exit codes
 
 With `--json`, all commands return `status`, `result`, and `warnings` on success.
@@ -55,6 +65,7 @@ With `--json`, all commands return `status`, `result`, and `warnings` on success
 | Command | `result` |
 |---|---|
 | `sf org login wif` | `username`, `instanceUrl`, and `alias` if you set one |
+| `sf wif setup` | `instanceUrl` and `clientId`, the consumer key |
 | `sf wif token` | The claims above, or the token with `--show-token` |
 
 On failure, `message` explains the error. The exit code is 1, or 2 if a required flag is missing or a flag is unknown.

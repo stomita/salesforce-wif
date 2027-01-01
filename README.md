@@ -18,20 +18,16 @@ The project has two parts.
 
 ## Get started
 
-**1. Set up the org.** You need Git and the Salesforce CLI, logged in to the org as an administrator. Replace `your-org` with the alias of that login.
+**1. Set up the org.** You need the Salesforce CLI, logged in to the org as an administrator. Replace `your-org` with the alias of that login.
 
 ```bash
-git clone https://github.com/stomita/salesforce-wif.git
-cd salesforce-wif
-sf package install --package ForceScript@0.2.0-1 -o your-org --wait 15 --publish-wait 10 --security-type AdminsOnly
-sf project deploy start --source-dir force-app -o your-org
+sf plugins install sf-plugin-wif
+sf wif setup -o your-org
 ```
 
-The first `sf` command installs [ForceScript](https://github.com/stomita/forcescript), a scripting language that runs on Apex, and the second deploys WIF.
+The setup command asks two questions and shows what it will do before it changes anything. It installs WIF and creates the app and the handler that workloads connect to. Then follow the [setup guide](docs/setup.md#3-prepare-the-target-user) from step 3 to register your workload.
 
-WIF uses ForceScript for access control based on the attributes of the workload's identity. Besides the subject, an ID token carries attributes (claims) that the platform vouches for, such as the repository, branch, and environment of a GitHub Actions job. The administrator can write a condition on these attributes, and WIF lets the workload in only if it holds. For example, `claims.ref === "refs/heads/main"` limits access to jobs on the `main` branch.
-
-Then follow the [setup guide](docs/setup.md) from step 3 to create the app and handler in Setup and register your workload.
+The command also installs [ForceScript](https://github.com/stomita/forcescript), a scripting language that runs on Apex. WIF uses it for access control based on the attributes of the workload's identity. Besides the subject, an ID token carries attributes (claims) that the platform vouches for, such as the repository, branch, and environment of a GitHub Actions job. The administrator can write a condition on these attributes, and WIF lets the workload in only if it holds. For example, `claims.ref === "refs/heads/main"` limits access to jobs on the `main` branch.
 
 **2. Connect the workload.** Choose the guide for the way your workload calls Salesforce.
 
@@ -50,7 +46,7 @@ sf org login wif --provider github --alias wif \
 sf data query -o wif --query 'SELECT Id, Name FROM Account LIMIT 10'
 ```
 
-All three values come from the org setup. The URL is the org's My Domain, and the consumer key belongs to the app you create in [step 3](docs/setup.md#3-create-the-app). The audience is a name you choose and enter in the OIDC Provider in [step 7](docs/setup.md#7-register-issuers-and-workloads). WIF accepts only tokens made for that name.
+All three values come from the org setup. The URL is the org's My Domain, and the setup command shows it together with the consumer key. The audience is a name you choose and enter in the OIDC Provider in [step 4](docs/setup.md#4-register-issuers-and-workloads). WIF accepts only tokens made for that name.
 
 ## Before you use it for real work
 

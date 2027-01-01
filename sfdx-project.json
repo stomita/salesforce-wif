@@ -2,7 +2,16 @@
   "packageDirectories": [
     {
       "path": "force-app",
-      "default": true
+      "default": true,
+      "package": "Salesforce WIF",
+      "versionName": "ver 0.1",
+      "versionNumber": "0.1.0.NEXT",
+      "versionDescription": "Lets workloads log in to Salesforce with OIDC ID tokens instead of stored secrets",
+      "dependencies": [
+        {
+          "package": "ForceScript@0.2.0-1"
+        }
+      ]
     },
     {
       "path": "dev"
@@ -11,6 +20,8 @@
   "namespace": "",
   "sourceApiVersion": "68.0",
   "packageAliases": {
-    "ForceScript@0.2.0-1": "04tHt000000xRuaIAE"
+    "Salesforce WIF": "0HogL0000006ROvSAM",
+    "Salesforce WIF@0.1.0-1": "04tgL000000vSdtQAE",
+    "ForceScript@0.2.0-1": "04tg8000000pGltAAE"
   }
 }

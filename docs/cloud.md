@@ -16,7 +16,7 @@ In Node.js, the [module in this repository](../node) does the first two. The [fu
 
 1. Ask the Salesforce administrator to [set up WIF](setup.md) and give you three values: the org's My Domain URL, the consumer key of the app, and the audience for your program.
 2. Create an IAM role or service account for the program, as described for [AWS](#aws) or [Google Cloud](#google-cloud). Do not reuse a shared one, because everything that uses it gets the same access to Salesforce.
-3. Give its issuer and subject to the administrator, who [registers them in Salesforce](setup.md#7-register-issuers-and-workloads).
+3. Give its issuer and subject to the administrator, who [registers them in Salesforce](setup.md#4-register-issuers-and-workloads).
 
 ## AWS
 

@@ -8,7 +8,7 @@
 
 ## Register a workload from a file
 
-In [step 7 of the setup guide](../docs/setup.md#7-register-issuers-and-workloads) you register a workload by creating three things in Setup: a remote site, an OIDC Provider, and a Workload Identity. If you prefer to keep them in files, start from one of these examples. All three parts are disabled until you turn them on.
+In [step 4 of the setup guide](../docs/setup.md#4-register-issuers-and-workloads) you register a workload by creating three things in Setup: a remote site, an OIDC Provider, and a Workload Identity. If you prefer to keep them in files, start from one of these examples. All three parts are disabled until you turn them on.
 
 **1. Make a copy.** Git ignores `.local/`, so your values stay out of the repository. For AWS or Google Cloud, replace `github-actions` with `aws` or `google-cloud` here and in step 3.
 
