@@ -71,7 +71,7 @@ To remove the login from a machine you keep using, run `sf org logout -o wif`. A
 
 ## GitHub Actions
 
-Ask the administrator to [register the job](setup.md#github-actions). Then add these steps to it. The example stores the org's URL and the consumer key as repository secrets.
+Ask the administrator to [register the job](setup.md#github-actions). Then add these steps to it. The example stores the org's URL and the consumer key as repository variables.
 
 ```yaml
 jobs:
@@ -91,8 +91,8 @@ jobs:
       - name: Log in
         run: |
           sf org login wif --provider github --alias wif \
-            --instance-url "${{ secrets.SF_HOST }}" \
-            --client-id "${{ secrets.SF_CLIENT_ID }}" \
+            --instance-url "${{ vars.SF_HOST }}" \
+            --client-id "${{ vars.SF_CLIENT_ID }}" \
             --audience urn:example:salesforce:finance
       - name: Query
         run: sf data query -o wif --query 'SELECT Id FROM User LIMIT 1'
